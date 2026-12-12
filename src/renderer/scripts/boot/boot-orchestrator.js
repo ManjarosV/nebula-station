@@ -64,6 +64,138 @@ const restartSessionMark = () => {
   mark.style.removeProperty('animation');
 };
 
+const triggerScreenBurst = (originEl) => {
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    || document.body.classList.contains('no-motion');
+  if (reduce) return;
+  const host = document.createElement('div');
+  host.className = 'si-screen-burst';
+  host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:140;overflow:visible;';
+  const cx = originEl ? (originEl.getBoundingClientRect().left + originEl.getBoundingClientRect().width / 2) : (window.innerWidth / 2);
+  const cy = originEl ? (originEl.getBoundingClientRect().top + originEl.getBoundingClientRect().height / 2) : (window.innerHeight / 2);
+  const count = 36;
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i += 1) {
+    const p = document.createElement('span');
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+    const dist = 120 + Math.random() * 320;
+    const tx = Math.cos(angle) * dist;
+    const ty = Math.sin(angle) * dist * 0.7;
+    const size = 5 + Math.random() * 11;
+    const dur = 700 + Math.random() * 600;
+    const delay = Math.random() * 60;
+    const hue = 255 + Math.floor(Math.random() * 45);
+    const light = 78 + Math.floor(Math.random() * 12);
+    p.style.cssText = [
+      'position:absolute',
+      `left:${cx}px`,
+      `top:${cy}px`,
+      `width:${size.toFixed(1)}px`,
+      `height:${size.toFixed(1)}px`,
+      `margin:${(-size / 2).toFixed(1)}px 0 0 ${(-size / 2).toFixed(1)}px`,
+      'border-radius:50%',
+      `background:radial-gradient(circle at 30% 30%, #fff, hsla(${hue},100%,${light}%,0.98) 45%, hsla(${hue},100%,70%,0.0) 75%)`,
+      `box-shadow:0 0 16px 5px hsla(${hue},100%,88%,1), 0 0 40px 14px hsla(${hue},100%,70%,0.95), 0 0 90px 28px hsla(${hue},100%,62%,0.65), 0 0 140px 44px rgba(140,70,255,0.35)`,
+      'pointer-events:none',
+      `--tx:${tx.toFixed(1)}px`,
+      `--ty:${ty.toFixed(1)}px`,
+      `animation:si-burst-fly ${dur.toFixed(0)}ms cubic-bezier(.16,.84,.44,1) ${delay.toFixed(0)}ms forwards`,
+    ].join(';');
+    frag.appendChild(p);
+  }
+  host.appendChild(frag);
+  const ring = document.createElement('span');
+  ring.style.cssText = [
+    'position:absolute', `left:${cx}px`, `top:${cy}px`,
+    'width:24px','height:24px','margin:-12px 0 0 -12px','border-radius:50%',
+    'border:2px solid rgba(235,215,255,0.98)',
+    'box-shadow:0 0 30px 10px rgba(210,170,255,0.95), 0 0 70px 26px rgba(160,100,255,0.75), 0 0 140px 50px rgba(140,70,255,0.5), inset 0 0 24px rgba(220,185,255,0.65)',
+    'pointer-events:none',
+    'animation:si-burst-ring 900ms cubic-bezier(.12,.7,.2,1) forwards',
+  ].join(';');
+  host.appendChild(ring);
+  const core = document.createElement('span');
+  core.style.cssText = [
+    'position:absolute', `left:${cx}px`, `top:${cy}px`,
+    'width:10px','height:10px','margin:-5px 0 0 -5px','border-radius:50%',
+    'background:radial-gradient(circle, #fff 0%, rgba(220,185,255,0.95) 40%, rgba(160,100,255,0.0) 75%)',
+    'box-shadow:0 0 40px 18px rgba(230,210,255,1), 0 0 100px 45px rgba(170,110,255,0.85), 0 0 180px 80px rgba(140,70,255,0.55)',
+    'pointer-events:none',
+    'animation:si-burst-ring 700ms cubic-bezier(.1,.6,.2,1) forwards',
+  ].join(';');
+  host.appendChild(core);
+  document.body.appendChild(host);
+  setTimeout(() => { host.remove(); }, 1700);
+};
+
+const triggerIntroBurst = () => {
+  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  const stage = queryOne('#session-intro .si-stage') || queryOne('#session-intro');
+  if (!stage) return;
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    || document.body.classList.contains('no-motion');
+  if (reduce) return;
+  stage.querySelectorAll('.si-burst').forEach((n) => n.remove());
+  const count = 44;
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i += 1) {
+    const p = document.createElement('span');
+    p.className = 'si-burst';
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+    const dist = 110 + Math.random() * 260;
+    const tx = Math.cos(angle) * dist;
+    const ty = Math.sin(angle) * dist * 0.75;
+    const size = 5 + Math.random() * 10;
+    const dur = 650 + Math.random() * 550;
+    const delay = Math.random() * 70;
+    const hue = 255 + Math.floor(Math.random() * 45);
+    const light = 78 + Math.floor(Math.random() * 12);
+    p.style.cssText = [
+      'position:absolute',
+      'left:50%',
+      'top:46%',
+      `width:${size.toFixed(1)}px`,
+      `height:${size.toFixed(1)}px`,
+      `margin:${(-size / 2).toFixed(1)}px 0 0 ${(-size / 2).toFixed(1)}px`,
+      'border-radius:50%',
+      `background:radial-gradient(circle at 30% 30%, #fff, hsla(${hue},100%,${light}%,0.98) 45%, hsla(${hue},100%,70%,0.0) 75%)`,
+      `box-shadow:0 0 16px 5px hsla(${hue},100%,88%,1), 0 0 40px 14px hsla(${hue},100%,70%,0.95), 0 0 90px 28px hsla(${hue},100%,62%,0.65), 0 0 140px 44px rgba(140,70,255,0.35)`,
+      'pointer-events:none',
+      'z-index:6',
+      `--tx:${tx.toFixed(1)}px`,
+      `--ty:${ty.toFixed(1)}px`,
+      `animation:si-burst-fly ${dur.toFixed(0)}ms cubic-bezier(.16,.84,.44,1) ${delay.toFixed(0)}ms forwards`,
+    ].join(';');
+    frag.appendChild(p);
+  }
+  stage.appendChild(frag);
+  // central flash ring
+  const ring = document.createElement('span');
+  ring.className = 'si-burst si-burst-ring';
+  ring.style.cssText = [
+    'position:absolute','left:50%','top:46%','width:24px','height:24px',
+    'margin:-12px 0 0 -12px','border-radius:50%',
+    'border:2px solid rgba(235,215,255,0.98)',
+    'box-shadow:0 0 30px 10px rgba(210,170,255,0.95), 0 0 70px 26px rgba(160,100,255,0.75), 0 0 140px 50px rgba(140,70,255,0.5), inset 0 0 24px rgba(220,185,255,0.65)',
+    'pointer-events:none','z-index:6',
+    'animation:si-burst-ring 900ms cubic-bezier(.12,.7,.2,1) forwards',
+  ].join(';');
+  stage.appendChild(ring);
+  // second inner glow pulse
+  const core = document.createElement('span');
+  core.className = 'si-burst';
+  core.style.cssText = [
+    'position:absolute','left:50%','top:46%','width:10px','height:10px',
+    'margin:-5px 0 0 -5px','border-radius:50%',
+    'background:radial-gradient(circle, #fff 0%, rgba(220,185,255,0.95) 40%, rgba(160,100,255,0.0) 75%)',
+    'box-shadow:0 0 40px 18px rgba(230,210,255,1), 0 0 100px 45px rgba(170,110,255,0.85), 0 0 180px 80px rgba(140,70,255,0.55)',
+    'pointer-events:none','z-index:6',
+    'animation:si-burst-ring 700ms cubic-bezier(.1,.6,.2,1) forwards',
+  ].join(';');
+  stage.appendChild(core);
+  setTimeout(() => { stage.querySelectorAll('.si-burst').forEach((n) => n.remove()); }, 1600);
+};
+
 const GPU_CACHE_KEY = 'ps5es:gpu-context';
 
 const readGraphicsContext = () => {
@@ -287,6 +419,7 @@ export const createBootOrchestrator = ({
   const runFirstRunIntro = async () => {
     introPlaying = true;
     introSkipRequested = false;
+    introBurstFired = false;
     phase('#first-run-intro', 'symbol');
     playCue('boot');
     await frameSequence({
@@ -332,8 +465,13 @@ export const createBootOrchestrator = ({
     await onFirstRunComplete(getState().config || {});
   };
 
+  let introBurstFired = false;
   const acknowledgeIntro = () => {
     if (!introPlaying) return false;
+    if (!introBurstFired) {
+      introBurstFired = true;
+      triggerIntroBurst();
+    }
     if (!introResolve) {
       introSkipRequested = true;
       return true;
@@ -392,6 +530,7 @@ export const createBootOrchestrator = ({
     welcomeDismissing = true;
     updateState({ isWelcomeVisible: false });
     playCue('select');
+    triggerScreenBurst();
     const welcome = el('#welcome');
     welcome?.classList.add('leaving');
     /* Build the home row underneath the profile so the reveal never snaps. */
@@ -646,6 +785,9 @@ export const createBootOrchestrator = ({
     });
     el('.fri-system-btn')?.addEventListener('click', () => acknowledgeIntro());
     el('#first-run-intro')?.addEventListener('pointerdown', () => acknowledgeIntro());
+    el('#session-intro')?.addEventListener('pointerdown', () => {
+      triggerScreenBurst(el('#session-intro'));
+    }, { passive: true });
     document.addEventListener(
       'keydown',
       (event) => {

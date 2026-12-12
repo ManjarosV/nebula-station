@@ -30,11 +30,21 @@ export const buildLibraryRows = (context) => {
       swatch: system.color,
       right: `${counts[system.id] || 0} jogos`,
     })),
-    { type: 'section', label: 'Jogos de PC' },
+    { type: 'section', label: 'Detectar jogos' },
+    {
+      type: 'button',
+      style: 'action',
+      icon: ICONS.refresh,
+      label: 'Escanear e detectar jogos novos',
+      desc: 'Procura jogos de PC instalados (Steam e outros launchers/atalhos) e jogos retro (ROMs nas pastas configuradas e em pastas comuns de emuladores). Novos jogos entram na biblioteca automaticamente.',
+      run: async () => {
+        await runCommand('rescanLibrary');
+      },
+    },
     {
       type: 'toggle',
-      label: 'Detectar jogos da Steam automaticamente',
-      desc: 'Lê as bibliotecas da Steam (steamapps) e importa os jogos instalados, com ícone e wallpaper.',
+      label: 'Detectar jogos instalados automaticamente',
+      desc: 'Lê bibliotecas da Steam e de outros launchers (Epic, GOG, Ubisoft, EA, Riot, Battle.net, Xbox) e importa jogos instalados, com ícone e wallpaper. Fontes ausentes são ignoradas.',
       get: () => config.steamAutoDetect !== false,
       set: (value) => {
         config.steamAutoDetect = value;
@@ -43,32 +53,15 @@ export const buildLibraryRows = (context) => {
     {
       type: 'path',
       kind: 'folder',
-      label: 'Pasta dos atalhos dos jogos',
-      desc: 'Coloque os atalhos (.lnk) dos seus jogos aqui. Novos atalhos são detectados automaticamente.',
+      label: 'Pasta extra de atalhos de PC',
+      desc: 'Pasta opcional para atalhos (.lnk/.exe). Desktop e Menu Iniciar já são verificados automaticamente.',
       get: () => config.pcShortcutsDir || '',
       set: (value) => {
         config.pcShortcutsDir = value || '';
       },
       noCheck: true,
     },
-    {
-      type: 'button',
-      icon: ICONS.refresh,
-      label: 'Buscar atalhos e jogos da Steam agora',
-      desc: 'Importa atalhos e jogos da Steam novos, extrai ícones e baixa wallpapers em segundo plano.',
-      run: async () => {
-        const added = await invokeMain('pcgames:scanShortcuts');
-        if (added?.length) runCommand('rescanLibrary');
-      },
-    },
     { type: 'section', label: 'Ações' },
-    {
-      type: 'button',
-      style: 'action',
-      icon: ICONS.refresh,
-      label: 'Buscar jogos novamente',
-      run: () => runCommand('rescanLibrary'),
-    },
     {
       type: 'button',
       icon: ICONS.folder,
@@ -84,5 +77,4 @@ export const buildLibraryRows = (context) => {
       desc: 'Volta os 5 sistemas e 7 emuladores originais.',
       run: () => restoreDefaultSystems(context),
     },
-  ];
-};
+  ];};

@@ -1,4 +1,4 @@
-; PS5 Interface - NSIS installer branding (minimal purple)
+; Nebula Station - NSIS installer (minimal branding)
 !macro customHeader
 !macroend
 
@@ -7,8 +7,7 @@
 !macroend
 
 !macro customInit
-  ; purple-accent branding is carried by sidebar/header bitmaps.
-  ; ensure modern UI feel
+  ; branding is carried by sidebar/header bitmaps
 !macroend
 
 !macro customInstall

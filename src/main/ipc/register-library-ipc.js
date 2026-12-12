@@ -5,7 +5,16 @@ import { clearCoverCache, enqueueCoverDownloads } from '../library/cover-downloa
 import { mapGamesWithArt, saveGameBackground } from '../library/game-art.js';
 
 export const registerLibraryIpc = (context) => {
-  ipcMain.handle('library:rescan', async () => mapGamesWithArt(await context.rescanLibrary()));
+  ipcMain.handle('library:rescan', async () => {
+    // Detecta novos jogos de PC (Steam/launchers/atalhos) antes de reescanear ROMs.
+    // Falha isolada: ROMs ainda são escaneadas mesmo se a detecção de PC falhar.
+    try {
+      if (typeof context.scanShortcuts === 'function') await context.scanShortcuts();
+    } catch (error) {
+      console.warn('PC auto-detect during rescan failed:', error?.message || error);
+    }
+    return mapGamesWithArt(await context.rescanLibrary());
+  });
 
   ipcMain.handle('covers:fetch', (_event, gameIds, isForced) => {
     const selectedIds = gameIds ? new Set(gameIds) : null;

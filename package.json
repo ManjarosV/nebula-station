@@ -1,8 +1,8 @@
 {
-  "name": "ps5-emu-shell",
-  "productName": "PS5 Emu Shell",
+  "name": "nebula-station",
+  "productName": "Nebula Station",
   "version": "0.10.5",
-  "description": "Launcher de emuladores estilo PS5, controlado por controle (Xbox/XInput, DualShock 4 e DualSense)",
+  "description": "Central de jogos para PC com visual de console: detecta jogos instalados e ROMs, com boot animado e navegação por controle/teclado.",
   "type": "module",
   "main": "src/main/index.js",
   "author": "ManjarosV",
@@ -25,9 +25,9 @@
     "release": "node build/prepare-release.cjs && set NODE_OPTIONS=--max-old-space-size=4096 && electron-builder --win nsis --publish always"
   },
   "build": {
-    "appId": "local.ps5interface.launcher",
-    "productName": "PS5 Interface",
-    "executableName": "PS5Interface",
+    "appId": "local.nebulastation.launcher",
+    "productName": "Nebula Station",
+    "executableName": "NebulaStation",
     "directories": {
       "output": "dist"
     },
@@ -58,7 +58,9 @@
     "win": {
       "target": "nsis",
       "signAndEditExecutable": false,
-      "icon": "src/ps5-interface-icon.ico"
+      "icon": "src/ps5-interface-icon.ico",
+      "executableName": "NebulaStation",
+      "artifactName": "Nebula-Station-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -67,8 +69,8 @@
       "perMachine": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "PS5 Interface",
-      "uninstallDisplayName": "PS5 Interface",
+      "shortcutName": "Nebula Station",
+      "uninstallDisplayName": "Nebula Station",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",
@@ -85,7 +87,7 @@
       {
         "provider": "github",
         "owner": "ManjarosV",
-        "repo": "ps5-interface",
+        "repo": "nebula-station",
         "releaseType": "release"
       }
     ]
@@ -109,5 +111,24 @@
     "koffi@3.3.3": true,
     "electron-winstaller@5.4.0": true,
     "electron@45.0.0": true
-  }
+  },
+  "homepage": "https://github.com/ManjarosV/nebula-station",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ManjarosV/nebula-station.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ManjarosV/nebula-station/issues"
+  },
+  "keywords": [
+    "game-launcher",
+    "electron",
+    "windows",
+    "ps5-ui",
+    "roms",
+    "emulation",
+    "steam",
+    "retro",
+    "launcher"
+  ]
 }

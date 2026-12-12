@@ -19,7 +19,7 @@ export const openControlCenter = async () => {
       { label: 'Troféus', icon: ICONS.trophy, value: 'trophies' },
       { label: 'Buscar', icon: ICONS.search, value: 'search' },
       { label: 'Configurações', icon: ICONS.gear, value: 'settings' },
-      { label: 'Buscar jogos novamente', icon: ICONS.refresh, value: 'rescan' },
+      { label: 'Escanear jogos novos (PC + retro)', icon: ICONS.refresh, value: 'rescan' },
       { label: 'Alternar tela cheia', icon: ICONS.expand, value: 'fs' },
       {
         label: isConsole ? 'Desligar console' : 'Energia / Sair',

@@ -31,8 +31,11 @@ export const updateGameArt = ({ id, cover, snap }) => {
 };
 
 export const rescanLibrary = async () => {
-  showToast('Buscando jogos…', 'Lendo as pastas de ROMs.', { kind: 'scan', ms: 1800 });
-  const games = await invokeMain('library:rescan');
+  showToast('Buscando jogos…', 'Procurando jogos de PC instalados e ROMs nas pastas configuradas.', { kind: 'scan', ms: 2600 });
+  const result = await invokeMain('library:scanAll');
+  const games = Array.isArray(result) ? result : (result?.games || []);
+  const addedPc = Number(result?.addedPc || 0);
   setGames(games);
-  showToast('Biblioteca atualizada', formatFoundGamesText(games.length), { kind: 'library' });
+  const pcNote = addedPc > 0 ? ` • ${addedPc} novo${addedPc === 1 ? '' : 's'} de PC` : '';
+  showToast('Biblioteca atualizada', `${formatFoundGamesText(games.length)}${pcNote}`, { kind: 'library', ms: 2600 });
 };

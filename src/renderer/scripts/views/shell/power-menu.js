@@ -34,7 +34,7 @@ export const openPowerMenu = async () => {
         ]
       : [
           { label: 'Sair do launcher', icon: ICONS.exit, value: 'quit' },
-          { label: 'Buscar jogos novamente', icon: ICONS.refresh, value: 'rescan' },
+          { label: 'Escanear jogos novos (PC + retro)', icon: ICONS.refresh, value: 'rescan' },
           { label: 'Alternar tela cheia', icon: ICONS.expand, value: 'fs' },
         ],
   });

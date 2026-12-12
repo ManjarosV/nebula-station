@@ -1,15 +1,6 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { app, powerMonitor } from 'electron';
-
-// GPU fallback crash (error_code=18 / "GPU process isn't usable") on some machines.
-// Software rendering keeps the shell stable; override with PS5EMU_ENABLE_GPU=1.
-if (process.env.PS5EMU_ENABLE_GPU !== '1') {
-  app.disableHardwareAcceleration();
-  app.commandLine.appendSwitch('disable-gpu');
-  app.commandLine.appendSwitch('disable-gpu-compositing');
-  app.commandLine.appendSwitch('in-process-gpu');
-}
 import {
   DATA_DIR_NAME,
   DATA_FILES,

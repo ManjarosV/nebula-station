@@ -3,9 +3,16 @@ app/
 dist/
 release-payload/
 
+# Dados locais (não publicar)
 data/electron/
 data/downloads/
 data/launcher.log
+data/library.json
+data/stats.json
+data/controllers.json
+data/cache/
+data/covers/
+data/backgrounds/
 
 *.log
 *.tmp
