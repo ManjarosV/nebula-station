@@ -1,13 +1,16 @@
-import { app, ipcMain } from 'electron';
+﻿import { app, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const RELEASE_URL = 'https://github.com/ManjarosV/nebula-station/releases/latest';
+
 const state = {
-  status: 'idle', // idle|checking|available|downloading|downloaded|not-available|error|dev|disabled
+  status: 'idle', // idle|checking|available|not-available|error|dev|disabled
   version: null,
   percent: 0,
   message: '',
   notes: '',
+  releaseUrl: RELEASE_URL,
 };
 
 const emit = (send, patch) => {
@@ -37,24 +40,23 @@ export const initAutoUpdater = ({ sendToRenderer }) => {
 
     registerIpc(send);
 
-    // Portable/unpacked installs (no app-update.yml) should not spam a scary error.
     const updateConfigPath = path.join(process.resourcesPath || '', 'app-update.yml');
     const hasUpdateConfig = !!process.resourcesPath && fs.existsSync(updateConfigPath);
     if (!hasUpdateConfig) {
-      Object.assign(state, { status: 'disabled', message: 'Auto-update indisponivel neste build (sem app-update.yml).' });
+      Object.assign(state, { status: 'disabled', message: 'Auto-update indisponível neste build (sem app-update.yml).' });
       return;
     }
 
-    // Defer load+check so the packaged app window paints without jank.
+    // Check-only: notify when a new release exists, never download/install automatically.
     setTimeout(async () => {
       try {
         const autoUpdater = await getUpdater();
         if (!autoUpdater || typeof autoUpdater.checkForUpdates !== 'function') {
-          emit(send, { status: 'disabled', message: 'Auto-update indisponivel neste build.' });
+          emit(send, { status: 'disabled', message: 'Auto-update indisponível neste build.' });
           return;
         }
-        autoUpdater.autoDownload = false; // user chooses to download
-        autoUpdater.autoInstallOnAppQuit = true;
+        autoUpdater.autoDownload = false;
+        autoUpdater.autoInstallOnAppQuit = false;
         autoUpdater.allowPrerelease = false;
         autoUpdater.allowDowngrade = false;
 
@@ -68,14 +70,10 @@ export const initAutoUpdater = ({ sendToRenderer }) => {
               version: info?.version ?? null,
               percent: 0,
               notes: typeof info?.releaseNotes === 'string' ? info.releaseNotes : '',
-              message: `Atualização ${info?.version ?? ''} disponível.`,
+              message: `Nova versão ${info?.version ?? ''} disponível.`,
             }));
           autoUpdater.on('update-not-available', (info) =>
             emit(send, { status: 'not-available', version: info?.version ?? app.getVersion(), percent: 0, message: 'Você já está na versão mais recente.' }));
-          autoUpdater.on('download-progress', (p) =>
-            emit(send, { status: 'downloading', percent: Math.max(0, Math.min(100, Number(p?.percent) || 0)), message: `Baixando atualização... ${Math.round(Number(p?.percent) || 0)}%` }));
-          autoUpdater.on('update-downloaded', (info) =>
-            emit(send, { status: 'downloaded', version: info?.version ?? null, percent: 100, message: `Atualização ${info?.version ?? ''} pronta. Reinicie para instalar.` }));
           autoUpdater.on('error', (err) =>
             emit(send, { status: 'error', message: err?.message || String(err) }));
         }
@@ -113,28 +111,9 @@ const registerIpc = (send) => {
     }
   });
 
-  ipcMain.handle('update:download', async () => {
-    if (!app.isPackaged) return { ...state, status: 'dev' };
-    try {
-      const autoUpdater = await getUpdater();
-      if (!autoUpdater || typeof autoUpdater.downloadUpdate !== 'function') return { ...state };
-      emit(send, { status: 'downloading', percent: state.percent || 0, message: 'Baixando atualização...' });
-      await autoUpdater.downloadUpdate();
-      return { ...state };
-    } catch (err) {
-      emit(send, { status: 'error', message: err?.message || String(err) });
-      return { ...state };
-    }
-  });
-
-  ipcMain.handle('update:install', () => {
-    if (!app.isPackaged) return false;
-    const autoUpdater = updater;
-    if (!autoUpdater || typeof autoUpdater.quitAndInstall !== 'function') return false;
-    if (state.status !== 'downloaded') return false;
-    setImmediate(() => {
-      try { autoUpdater.quitAndInstall(false, true); } catch (err) { console.error('[auto-updater] install failed', err); }
-    });
+  ipcMain.handle('update:open-release', async () => {
+    const url = typeof state.releaseUrl === 'string' && state.releaseUrl ? state.releaseUrl : RELEASE_URL;
+    await shell.openExternal(url);
     return true;
   });
 };

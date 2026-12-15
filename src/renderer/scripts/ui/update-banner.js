@@ -21,7 +21,7 @@
         <p class="ub-text" id="ub-text"></p>
         <div class="ub-progress" id="ub-progress" aria-hidden="true"><i id="ub-bar"></i></div>
         <div class="ub-actions">
-          <button type="button" class="ub-btn primary" id="ub-action">Baixar agora</button>
+          <button type="button" class="ub-btn primary" id="ub-action">Ver release</button>
           <button type="button" class="ub-btn ghost" id="ub-dismiss">Depois</button>
         </div>
       </div>`;
@@ -29,15 +29,6 @@
     root.querySelector('#ub-dismiss').addEventListener('click', hide);
     root.querySelector('#ub-action').addEventListener('click', onAction);
     return root;
-  };
-
-  const setProgress = (pct) => {
-    const bar = root?.querySelector('#ub-bar');
-    const wrap = root?.querySelector('#ub-progress');
-    if (!bar || !wrap) return;
-    const v = Math.max(0, Math.min(100, Number(pct) || 0));
-    wrap.classList.add('show');
-    bar.style.width = v + '%';
   };
 
   const hide = () => {
@@ -50,20 +41,14 @@
   const show = () => {
     ensure();
     root.classList.remove('hidden', 'leave');
-    // restart enter animation
     root.classList.remove('enter');
     void root.offsetWidth;
     root.classList.add('enter');
   };
 
   const onAction = () => {
-    if (state.status === 'downloaded') {
-      invokeMain('update:install');
-      return;
-    }
-    if (state.status === 'available' || state.status === 'error') {
-      invokeMain('update:download');
-      render({ ...state, status: 'downloading', percent: 0 });
+    if (state.status === 'available') {
+      invokeMain('update:open-release').catch(() => {});
     }
   };
 
@@ -82,27 +67,11 @@
 
     if (state.status === 'available') {
       const v = state.version ? ` ${state.version}` : '';
-      title.textContent = `Atualização${v} disponível`;
-      text.textContent = 'Uma nova versão do PS5 Interface está pronta para baixar.';
-      action.textContent = 'Baixar agora';
-      show();
-    } else if (state.status === 'downloading') {
-      const pct = Math.round(Number(state.percent) || 0);
-      title.textContent = 'Baixando atualização';
-      text.textContent = `Baixando ${state.version ? 'v' + state.version + ' ' : ''}(${pct}%)`;
-      action.style.display = 'none';
-      setProgress(pct);
-      show();
-    } else if (state.status === 'downloaded') {
-      title.textContent = 'Atualização pronta';
-      text.textContent = `v${state.version || ''} baixada. Reinicie para instalar.`.trim();
-      action.textContent = 'Instalar e reiniciar';
-      dismiss.textContent = 'Depois';
-      progress.classList.add('show');
-      setProgress(100);
+      title.textContent = `Nova versão${v} disponível`;
+      text.textContent = 'Uma nova versão foi publicada. Abra a release para baixar quando quiser.';
+      action.textContent = 'Ver release';
       show();
     } else {
-      // Sem atualizacao, dev, disabled, erro de checagem automatica: nada na tela.
       hide();
     }
   };
