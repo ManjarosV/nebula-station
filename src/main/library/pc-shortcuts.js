@@ -34,202 +34,158 @@ const isAuxiliary = (value) => {
   return AUXILIARY_SEGMENTS.some((segment) => normalized.includes(segment));
 };
 
-const resolveShortcutDirs = () => {
-  const config = getConfig();
-  const configured = String(config.pcShortcutsDir || '').trim();
-  const dirs = new Set();
-  const add = (dir) => {
-    if (!dir) return;
+const quotePowershell = (value) => String(value).replace(/'/g, "''");
+
+const resolveRealPath = (target) => {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return path.resolve(target);
+  }
+};
+
+const defaultShortcutDirs = () =>
+  [
+    path.join(os.homedir(), 'Desktop', 'Jogos'),
+    path.join(os.homedir(), 'Desktop', 'Games'),
+    path.join(os.homedir(), 'Documents', 'Jogos'),
+    path.join(os.homedir(), 'Documents', 'Games'),
+  ].filter((dir) => {
     try {
-      if (fs.statSync(dir).isDirectory()) dirs.add(path.resolve(dir));
+      return fs.statSync(dir).isDirectory();
     } catch {
-      // diretório inacessível/ausente: ignora sem quebrar a varredura
+      return false;
     }
-  };
+  });
 
-  if (configured) add(path.resolve(resolveConfigPath(configured)));
-
-  // Fontes padrão (Desktop + Start Menu) — só adiciona se existirem.
-  const home = os.homedir();
-  const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
-  const programData = process.env.ProgramData || 'C:\\ProgramData';
-  add(path.join(home, 'Desktop'));
-  add(path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
-  add(path.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
-
-  return [...dirs];
-};
-
-const readLnkTarget = async (lnkPath) => {
-  // Resolve .lnk via WScript.Shell (COM). Sem dependência nativa.
-  // Retorna caminho absoluto do alvo ou null.
-  const script = [
-    "$ErrorActionPreference='SilentlyContinue';",
-    "$s = New-Object -ComObject WScript.Shell;",
-    `$lnk = $s.CreateShortcut('${String(lnkPath).replace(/'/g, "''")}');`,
-    "if ($null -ne $lnk -and $lnk.TargetPath) { Write-Output $lnk.TargetPath }",
-  ].join(' ');
-  try {
-    const { stdout } = await runExecFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true, timeout: 8000, maxBuffer: 1024 * 64 },
-    );
-    const target = String(stdout || '').trim();
-    if (!target) return null;
-    const resolved = path.resolve(target);
-    if (!fs.existsSync(resolved)) return null;
-    return resolved;
-  } catch {
-    return null;
+export const resolveShortcutDirs = () => {
+  const configured = getConfig().pcShortcutsDir;
+  if (configured) {
+    const dir = resolveConfigPath(configured);
+    return fs.existsSync(dir) ? [dir] : [];
   }
+  return defaultShortcutDirs();
 };
 
-const titleFromFile = (filePath) => {
-  const base = path.basename(String(filePath || ''), path.extname(String(filePath || '')));
-  return base.replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
-};
+const readShortcuts = async (dir) => {
+  if (!dir || !fs.existsSync(dir)) return [];
+  const entries = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(lnk|exe)$/i.test(entry.name))
+    .map((entry) => path.join(dir, entry.name));
+  if (!entries.length) return [];
 
-const isSafeExe = (exePath) => {
-  const lower = String(exePath || '').toLowerCase();
-  if (!lower.endsWith('.exe')) return false;
-  if (isAuxiliary(lower)) return false;
-  try {
-    const stat = fs.statSync(exePath);
-    if (!stat.isFile()) return false;
-  } catch {
-    return false;
+  const direct = entries.filter((file) => file.toLowerCase().endsWith('.exe'));
+  const links = entries.filter((file) => file.toLowerCase().endsWith('.lnk'));
+  const resolved = [];
+
+  if (links.length) {
+    const list = links.map((file) => `'${quotePowershell(file)}'`).join(',');
+    const script = `
+      $shell = New-Object -ComObject WScript.Shell
+      @(${list}) | ForEach-Object {
+        $link = $shell.CreateShortcut($_)
+        [pscustomobject]@{ name = [System.IO.Path]::GetFileNameWithoutExtension($_); target = $link.TargetPath }
+      } | ConvertTo-Json -Compress
+    `;
+    try {
+      const { stdout } = await runExecFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', script],
+        { timeout: 15_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      );
+      const parsed = JSON.parse(stdout.trim() || '[]');
+      resolved.push(...(Array.isArray(parsed) ? parsed : [parsed]));
+    } catch (error) {
+      console.error('Falha ao ler atalhos de jogos', error);
+    }
   }
-  return true;
+
+  return [
+    ...resolved,
+    ...direct.map((file) => ({ name: path.basename(file, path.extname(file)), target: file })),
+  ];
 };
 
-const normalizeKey = (value) => path.resolve(String(value || '')).toLowerCase();
-
-export const createShortcutScanner = ({ readFileIcon, onAdded, rescanLibrary, sendToRenderer } = {}) => {
-  let isScanning = false;
+export const createShortcutScanner = (context) => {
   let timer = null;
   let watchers = [];
+  let isScanning = false;
 
   const scan = async () => {
     if (isScanning) return [];
     isScanning = true;
     const added = [];
     try {
-      const config = getConfig();
-      const autoDetectLaunchers = config.steamAutoDetect !== false;
+      const dirs = resolveShortcutDirs();
+      const shortcutEntries = (await Promise.all(dirs.map(readShortcuts))).flat();
+      const candidates = shortcutEntries.map((s) => ({
+        name: String(s?.name || ''),
+        target: String(s?.target || ''),
+        source: 'shortcut',
+      }));
 
-      const known = new Set(listPcGames().map((g) => normalizeKey(g.exe || g.path || '')));
-      const knownIds = new Set(listPcGames().map((g) => g.id));
-
-      const candidates = [];
-
-      // 1) Detecção automática (Steam + Epic/GOG/Ubisoft/EA/Riot/Battle.net + Xbox quando disponível)
-      if (autoDetectLaunchers) {
+      // Fonte automática: jogos instalados (Steam/Epic/GOG/Ubisoft/EA/Bnet/Amazon/Riot/Xbox + Menu Iniciar)
+      if (getConfig().autoDetectPcGames !== false) {
         try {
           const discovered = await discoverInstalledPcGames({ includeSteam: true, includeOtherLaunchers: true });
-          for (const g of discovered) {
-            if (g?.exe && g?.title) candidates.push({ exe: g.exe, title: g.title, source: g.source || 'auto' });
+          const discoveredGames = Array.isArray(discovered)
+            ? discovered
+            : (Array.isArray(discovered?.games) ? discovered.games : []);
+          for (const g of discoveredGames) {
+            if (g?.exe && g?.title) candidates.push({ name: g.title, target: g.exe, source: g.source || 'auto' });
           }
         } catch (error) {
           console.warn('PC game discovery failed:', error?.message || error);
         }
         // Complemento: scanner Steam dedicado (cobre casos que o discovery principal perder)
         try {
-          for (const g of discoverSteamGames()) {
-            if (g?.exe && g?.title) candidates.push({ exe: g.exe, title: g.title, source: 'steam' });
+          const steamGames = discoverSteamGames();
+          const steamList = Array.isArray(steamGames)
+            ? steamGames
+            : (Array.isArray(steamGames?.games) ? steamGames.games : []);
+          for (const g of steamList) {
+            if (g?.exe && g?.title) candidates.push({ name: g.title, target: g.exe, source: 'steam' });
           }
         } catch (error) {
           console.warn('Steam scan failed:', error?.message || error);
         }
       }
 
-      // 2) Atalhos .lnk (pasta configurada + Desktop + Start Menu) — fonte explícita/manual
-      for (const dir of resolveShortcutDirs()) {
-        let entries = [];
-        try {
-          entries = fs.readdirSync(dir, { withFileTypes: true });
-        } catch {
-          continue;
-        }
-        for (const entry of entries) {
-          if (!entry.isFile()) continue;
-          const lower = entry.name.toLowerCase();
-          if (lower.endsWith('.url')) continue;
-          let exe = null;
-          let title = null;
-          const full = path.join(dir, entry.name);
-          if (lower.endsWith('.lnk')) {
-            try {
-              exe = await readLnkTarget(full);
-            } catch {
-              exe = null;
-            }
-            title = titleFromFile(entry.name);
-          } else if (lower.endsWith('.exe')) {
-            exe = full;
-            title = titleFromFile(entry.name);
-          } else {
-            continue;
-          }
-          if (!exe || !isSafeExe(exe)) continue;
-          candidates.push({ exe, title: title || titleFromFile(exe), source: 'shortcut' });
-        }
+      // Dedupe por exe resolvido (case-insensitive)
+      const seenExe = new Set();
+      const shortcuts = [];
+      for (const c of candidates) {
+        const raw = path.resolve(String(c?.target || ''));
+        if (!raw || !/\.exe$/i.test(raw)) continue;
+        const real = resolveRealPath(raw);
+        const key = real.toLowerCase();
+        if (seenExe.has(key)) continue;
+        seenExe.add(key);
+        shortcuts.push({ name: c?.name || path.basename(real, '.exe'), target: real, source: c?.source || 'auto' });
       }
 
-      // 3) Dedup + criação
-      const seenExe = new Set();
-      for (const cand of candidates) {
-        const exe = path.resolve(String(cand.exe || ''));
-        if (!exe || !isSafeExe(exe)) continue;
-        const key = normalizeKey(exe);
-        if (seenExe.has(key) || known.has(key)) continue;
-        seenExe.add(key);
+      const knownIds = new Set(listPcGames().map((game) => game.id));
 
-        const title = String(cand.title || '').trim() || titleFromFile(exe);
-        if (!title) continue;
-        const id = calculateGameId(title);
+      for (const shortcut of shortcuts) {
+        const exe = shortcut.target;
+        if (!exe || !fs.existsSync(exe)) continue;
+        const title = String(shortcut.name || path.basename(exe, '.exe')).trim();
+        if (!title || isAuxiliary(title) || isAuxiliary(exe)) continue;
+        const id = calculateGameId(`pc|${exe.toLowerCase()}`);
         if (knownIds.has(id)) continue;
 
-        let result;
-        try {
-          result = await createPcGame(exe, title, readFileIcon);
-        } catch (error) {
-          console.warn('Auto-import PC game failed:', title, error?.message || error);
-          continue;
-        }
-        if (!result?.ok) continue;
-        known.add(key);
+        const result = await createPcGame(exe, title, context.readFileIcon);
+        if (!result.ok) continue;
         knownIds.add(result.id);
-
-        try {
-          await ensurePcGameArt({ id: result.id, exe }, readFileIcon);
-        } catch {
-          // arte não deve bloquear a importação
-        }
-        try {
-          await downloadPcWallpaper({ id: result.id, title, exe });
-        } catch {
-          // wallpaper não deve bloquear a importação
-        }
-        added.push({ id: result.id, title, exe });
+        await ensurePcGameArt({ id: result.id, exe }, context.readFileIcon);
+        await downloadPcWallpaper({ id: result.id, title, exe });
+        added.push({ id: result.id, title, exe, source: shortcut.source });
       }
 
       if (added.length) {
-        try {
-          if (typeof rescanLibrary === 'function') await rescanLibrary();
-        } catch {
-          // rescan não deve quebrar a varredura
-        }
-        try {
-          if (typeof sendToRenderer === 'function') sendToRenderer('pcgames:discovered', added);
-        } catch {
-          // notificação não deve quebrar a varredura
-        }
-        try {
-          await onAdded?.(added);
-        } catch {
-          // callback não deve quebrar a varredura
-        }
+        await context.rescanLibrary();
+        context.sendToRenderer('pcgames:discovered', added);
       }
       return added;
     } finally {

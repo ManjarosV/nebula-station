@@ -7,6 +7,7 @@ import { getState } from '../../core/store.js';
 let backgroundTimer = null;
 let activeLayerIndex = 0;
 let backgroundKey = null;
+let pendingBackgroundKey = null;
 
 export const BACKGROUND_STYLES = ['normal', 'blur', 'dark'];
 
@@ -28,7 +29,7 @@ export const buildBackgroundPlan = ({ game, system, appearance }) => {
 };
 
 const swapLayers = (plan) => {
-  if (backgroundKey !== plan.key) return;
+  if (backgroundKey === plan.key) return;
   const layers = queryAll('.bg-layer');
   const currentLayer = layers[activeLayerIndex];
   activeLayerIndex = activeLayerIndex === 0 ? 1 : 0;
@@ -39,6 +40,7 @@ const swapLayers = (plan) => {
   forceReflow(nextLayer);
   nextLayer.classList.add('show');
   currentLayer.classList.remove('show');
+  backgroundKey = plan.key;
 };
 
 const applyBackground = (game) => {
@@ -49,8 +51,9 @@ const applyBackground = (game) => {
     appearance: state.config.appearance || {},
   });
   document.body.classList.toggle('has-bg-art', Boolean(plan.url));
-  if (plan.key === backgroundKey) return;
-  backgroundKey = plan.key;
+  if (plan.key === backgroundKey) { pendingBackgroundKey = null; return; }
+  const targetKey = plan.key;
+  pendingBackgroundKey = null;
   if (!plan.url) {
     swapLayers(plan);
     return;
@@ -58,16 +61,26 @@ const applyBackground = (game) => {
   const image = new Image();
   image.src = plan.url;
   image.decode().then(
-    () => swapLayers(plan),
-    () => swapLayers(plan),
+    () => { if (pendingBackgroundKey === null && backgroundKey !== targetKey) swapLayers(plan); },
+    () => { if (pendingBackgroundKey === null && backgroundKey !== targetKey) swapLayers(plan); },
   );
 };
 
 export const setBackground = (game) => {
+  const state = getState();
+  const plan = buildBackgroundPlan({
+    game,
+    system: game ? findSystem(state, game.system) : null,
+    appearance: state.config.appearance || {},
+  });
+  if (plan.key === backgroundKey || plan.key === pendingBackgroundKey) return;
+  pendingBackgroundKey = plan.key;
   clearTimeout(backgroundTimer);
   backgroundTimer = setTimeout(() => applyBackground(game), BACKGROUND_SWAP_DELAY_MS);
 };
 
 export const resetBackgroundKey = () => {
+  clearTimeout(backgroundTimer);
   backgroundKey = null;
+  pendingBackgroundKey = null;
 };

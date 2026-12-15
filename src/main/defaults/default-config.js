@@ -70,6 +70,8 @@ export const buildDefaultConfig = ({ profileName }) => ({
     titlePatterns: [...DEFAULT_AUTH_TITLE_PATTERNS],
   },
   coverDownload: true,
+  wallpaperSource: 'auto',
+  steamGridDbKey: '',
   pcShortcutsDir: '',
   steamAutoDetect: true,
   killCombo: { buttons: ['back', 'start'], holdMs: 1500 },

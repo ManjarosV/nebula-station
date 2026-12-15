@@ -1,6 +1,13 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { app, powerMonitor } from 'electron';
+
+// VM/RDP environments often fail spawning Chromium's GPU process (error_code=18 -> FATAL).
+// In-process GPU keeps rendering working without the separate GPU process.
+// disable-direct-composition avoids gray/blank window when DWM presentation fails, with less lag than disabling GPU compositing.
+app.commandLine.appendSwitch('in-process-gpu');
+app.commandLine.appendSwitch('disable-gpu-sandbox');
+app.commandLine.appendSwitch('disable-direct-composition');
 import {
   DATA_DIR_NAME,
   DATA_FILES,
@@ -167,45 +174,77 @@ const watchGameFocus = ({ fresh = false, holdMs = GAME_LOAD_HOLD_MS } = {}) => {
   if (!fresh && gameAudioReady && isGameRunning()) {
     const readyWindow = findGameWindow(gameIdsForFocus(), { includeHidden: true });
     if (readyWindow) {
-      finishGameTransition(readyWindow);
-      return;
+      if (isForegroundWindow(readyWindow)) {
+        finishGameTransition(readyWindow);
+        return;
+      }
+      focusGameWindow(readyWindow);
+      // Fall through to the poll so we only drop the shell once foreground is confirmed.
     }
   }
   if (!isConsoleMode) {
-    pendingGameFocus = { timer: setTimeout(finishGameTransition, HIDE_AFTER_LAUNCH_MS) };
-    return;
+    // Non-console mode: keep the renderer launch screen visible and only
+    // hand off once the game window is actually in the foreground.
+    if (!isWindowAvailable(mainWindow)) return;
   }
   if (!isWindowAvailable(mainWindow)) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
-  mainWindow.setAlwaysOnTop(true);
-  mainWindow.focus();
-  hideWindowsTaskbar();
+
+  const resuming = !fresh && gameAudioReady;
+  // Console mode keeps the purple/black handoff for the hold duration.
+  // Non-console mode has no handoff veil; only the game's real foreground matters.
+  const minHoldMs = resuming ? 0 : (isConsoleMode ? holdMs : 0);
+  const foregroundGraceMs = 8000;
+
+  if (isConsoleMode) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.focus();
+    hideWindowsTaskbar();
+  }
 
   const controller = new AbortController();
   const startedAt = Date.now();
+  const holdReadyAt = startedAt + minHoldMs;
   const timer = setInterval(() => {
     if (!isGameRunning() || controller.signal.aborted) {
       cancelGameFocusWatch();
       return;
     }
-    /* Re-assert the guard: games may promote themselves above the shell. */
-    mainWindow.setAlwaysOnTop(true);
-    const gameWindow = findGameWindow(gameIdsForFocus(), { includeHidden: true });
-    if (gameWindow && gameAudioReady) {
-      finishGameTransition(gameWindow);
-      return;
+    if (isConsoleMode && isWindowAvailable(mainWindow)) {
+      /* Re-assert the guard: games may promote themselves above the shell. */
+      mainWindow.setAlwaysOnTop(true);
     }
-    /* Hide it from its first frame: no flash of the game's own loading screen. */
+    const gameWindow = findGameWindow(gameIdsForFocus(), { includeHidden: true });
     if (gameWindow) {
-      hideGameWindow(gameWindow);
-      sendGameWindowToBack(gameWindow);
+      if (isConsoleMode) {
+        /* Hide it from its first frame: no flash of the game's own loading screen. */
+        hideGameWindow(gameWindow);
+        sendGameWindowToBack(gameWindow);
+      }
+      const holdElapsed = Date.now() >= holdReadyAt;
+      const foreground = isForegroundWindow(gameWindow);
+      const pastForegroundGrace = Date.now() >= holdReadyAt + foregroundGraceMs;
+      if (gameAudioReady && holdElapsed && (foreground || pastForegroundGrace)) {
+        if (!foreground) focusGameWindow(gameWindow);
+        finishGameTransition(gameWindow);
+        return;
+      }
+      if (gameAudioReady && holdElapsed && !foreground) {
+        /* Keep asking the OS to bring the game forward; finish only when it is. */
+        focusGameWindow(gameWindow);
+      }
     }
     /* Never reveal the desktop: keep the handoff screen up until the game takes over. */
     if (Date.now() - startedAt >= GAME_WINDOW_FOCUS_TIMEOUT_MS) {
-      cancelGameFocusWatch();
-      if (isWindowAvailable(mainWindow)) mainWindow.setAlwaysOnTop(false);
+      const fallbackWindow = gameWindow || findGameWindow(gameIdsForFocus(), { includeHidden: true });
+      if (fallbackWindow) {
+        finishGameTransition(fallbackWindow);
+      } else {
+        cancelGameFocusWatch();
+        if (isConsoleMode && isWindowAvailable(mainWindow)) mainWindow.setAlwaysOnTop(false);
+      }
     }
   }, GAME_WINDOW_EARLY_POLL_MS);
   pendingGameFocus = { timer, controller };
@@ -215,17 +254,25 @@ const watchGameFocus = ({ fresh = false, holdMs = GAME_LOAD_HOLD_MS } = {}) => {
   if (!gameAudioReady) {
     /* Hold through the silent loading stage. `holdMs` is measured from the
        launch click; the black handoff lands just before the game appears. */
-    const blackAt = Math.max(0, holdMs - GAME_AUDIO_REVEAL_DELAY_MS);
+    const blackAt = Math.max(0, minHoldMs - (isConsoleMode ? GAME_AUDIO_REVEAL_DELAY_MS : 0));
     const holdTimer = setTimeout(() => {
       if (controller.signal.aborted) return;
-      sendToRenderer('game:handoff-black');
+      if (isConsoleMode) sendToRenderer('game:handoff-black');
     }, blackAt);
     const revealTimer = setTimeout(() => {
       if (controller.signal.aborted || !isGameRunning()) return;
       gameAudioReady = true;
       const gameWindow = findGameWindow(gameIdsForFocus(), { includeHidden: true });
-      if (gameWindow) finishGameTransition(gameWindow);
-    }, holdMs);
+      if (!gameWindow) return;
+      const foreground = isForegroundWindow(gameWindow);
+      /* Do not drop the loading screen until the game is actually foreground. */
+      if (foreground) {
+        finishGameTransition(gameWindow);
+        return;
+      }
+      focusGameWindow(gameWindow);
+      // Poll loop will finish once foreground is confirmed (or grace expires).
+    }, minHoldMs);
     pendingGameFocus.holdTimer = holdTimer;
     pendingGameFocus.revealTimer = revealTimer;
   }
@@ -320,7 +367,7 @@ const shutdownPc = () => {
 
 /* Rest mode: same screen treatment, but the PC sleeps instead of powering off. */
 const restPc = () => {
-  execFile('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'], () => {});
+  execFile('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'], { windowsHide: true }, () => {});
 };
 
 const ipcContext = {

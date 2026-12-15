@@ -21,3 +21,9 @@ data/backgrounds/
 # Staging de release (gerado por build/prepare-release.cjs) e capturas temporárias
 /release-payload/
 /1/
+
+# installer tauri
+installer-tauri/node_modules/
+installer-tauri/dist/
+installer-tauri/src-tauri/target/
+installer-tauri/src-tauri/gen/

@@ -380,8 +380,14 @@ export const createBootOrchestrator = ({
   };
 
   const finishBoot = async () => {
-    if (!canFinishBoot(machine.state())) return;
-    if (machine.state() === S.SHADER_PREPARATION && !machine.send('PREP_DONE')) return;
+    if (machine.state() === S.SYSTEM_INITIALIZING) machine.send('INIT_DONE');
+    if (!canFinishBoot(machine.state())) {
+      console.warn('[boot] finishBoot recovery from unexpected state:', machine.state());
+      machine.reset(S.USER_SESSION_READY);
+    }
+    if (machine.state() === S.SHADER_PREPARATION && !machine.send('PREP_DONE')) {
+      machine.reset(S.USER_SESSION_READY);
+    }
     updateState({ isBooting: false });
     playCue('sessionReady');
     const state = getState();
@@ -499,7 +505,8 @@ export const createBootOrchestrator = ({
           el('#session-intro')?.style.setProperty('--boot', String(easeInOutCubic(progress)));
         },
       });
-      machine.send('INTRO_DONE');
+      if (!machine.send('INTRO_DONE')) return;
+      machine.send('INIT_DONE');
     } else {
       phase('#session-intro', 'enter');
       playCue('boot');

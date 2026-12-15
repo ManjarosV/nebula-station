@@ -126,25 +126,7 @@
 }
 
 .si-glow {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: min(56vw, 760px);
-  height: min(56vw, 760px);
-  border-radius: 50%;
-  transform: translate(-50%, -50%) scale(calc(0.94 + (var(--boot, 0) * 0.08)));
-  background: radial-gradient(ellipse at center,
-    rgba(210, 170, 255, 0.42) 0%,
-    rgba(160, 95, 255, 0.26) 22%,
-    rgba(120, 60, 220, 0.14) 40%,
-    rgba(80, 30, 160, 0.06) 56%,
-    transparent 72%);
-  box-shadow:
-    0 0 90px 36px rgba(160, 90, 255, 0.55),
-    0 0 180px 70px rgba(120, 50, 220, 0.35),
-    0 0 300px 120px rgba(90, 30, 180, 0.20);
-  opacity: var(--boot, 0);
-  pointer-events: none;
-  will-change: opacity, transform;
+  display: none !important;
 }
 
 .si-mark {
@@ -172,17 +154,10 @@
 }
 
 /* JS drives --boot 0..1 (frame-driven). No CSS transition on boot-driven props = no desync. */
-#session-intro[data-phase='initializing'] .si-mark,
-#session-intro[data-phase='initializing'] .si-glow {
-  opacity: 1;
-}
 #session-intro[data-phase='initializing'] .si-mark {
+  opacity: 1;
   transform: scale(1);
   animation: si-breathe 2.8s ease-in-out infinite;
-}
-#session-intro[data-phase='initializing'] .si-glow {
-  transform: translate(-50%, -50%) scale(1.02);
-  animation: si-glow-breathe 2.8s ease-in-out infinite;
 }
 
 @keyframes si-breathe {
@@ -198,11 +173,6 @@
       drop-shadow(0 0 28px rgba(220, 185, 255, 0.72))
       drop-shadow(0 0 72px rgba(150, 85, 250, 0.42));
   }
-}
-
-@keyframes si-glow-breathe {
-  0%, 100% { transform: translate(-50%, -50%) scale(1.02); opacity: 1; }
-  50% { transform: translate(-50%, -50%) scale(1.08); opacity: 0.88; }
 }
 
 @keyframes si-burst {
@@ -254,12 +224,8 @@
 /* legacy class hooks kept compatible */
 #session-intro.si-reveal .si-mark,
 #session-intro.si-hold .si-mark { opacity: 1; transform: scale(1); }
-#session-intro.si-reveal .si-glow,
-#session-intro.si-hold .si-glow { opacity: 1; transform: translate(-50%, -50%) scale(1.02); }
 #session-intro.si-fade .si-mark,
 #session-intro.out .si-mark { opacity: 0; transform: scale(1.01); transition: opacity 800ms ease, transform 1000ms ease; }
-#session-intro.si-fade .si-glow,
-#session-intro.out .si-glow { opacity: 0; transition: opacity 700ms ease; }
 
 /* Hide legacy text elements (kept in DOM/JS compatibility) */
 .si-message, #si-await { display: none !important; }
@@ -500,7 +466,6 @@ body.no-motion #prep-bar { animation: none; }
     animation-duration: 0.01ms !important;
   }
   #session-intro .si-mark,
-  #session-intro .si-glow { animation: none !important; }
   #session-intro .si-burst { animation: none !important; }
 }
 
@@ -522,4 +487,3 @@ body.no-motion #first-run-intro[data-phase='await'] .fri-rings i { animation: no
 body.no-motion .cco-panel,
 body.no-motion .cco-backdrop { transition-duration: 0.01ms !important; }
 body.no-motion #session-intro[data-phase='initializing'] .si-mark,
-body.no-motion #session-intro[data-phase='initializing'] .si-glow { animation: none !important; }

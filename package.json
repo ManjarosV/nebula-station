@@ -22,7 +22,10 @@
     "format:check": "prettier --check .",
     "test": "node --test",
     "check": "npm run lint && npm run format:check && npm test",
-    "release": "node build/prepare-release.cjs && set NODE_OPTIONS=--max-old-space-size=4096 && electron-builder --win nsis --publish always"
+    "release": "node build/prepare-release.cjs && set NODE_OPTIONS=--max-old-space-size=4096 && electron-builder --win nsis --publish always",
+    "installer:dev": "npm --prefix installer-tauri run tauri:dev",
+    "installer:build": "npm --prefix installer-tauri run tauri:build",
+    "installer:ui": "npm --prefix installer-tauri run dev"
   },
   "build": {
     "appId": "local.nebulastation.launcher",

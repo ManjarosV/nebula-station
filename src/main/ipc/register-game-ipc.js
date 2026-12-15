@@ -53,9 +53,11 @@ const launchGame = (context, gameId) => {
   if (context.watchGameFocus) {
     context.watchGameFocus({ fresh: true, holdMs: getGameLoadHoldMs(game) });
   } else {
+    // No watcher available: keep shell visible until a safe fallback timeout.
+    // (Normally watchGameFocus is provided and will hide on real foreground.)
     setTimeout(() => {
       if (isGameRunning()) hideMainWindowForGame(context.getWindow(), getConfig().hideOnLaunch);
-    }, HIDE_AFTER_LAUNCH_MS);
+    }, Math.max(HIDE_AFTER_LAUNCH_MS, getGameLoadHoldMs(game)));
   }
   return { ...launchResult, stats };
 };

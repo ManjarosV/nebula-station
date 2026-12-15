@@ -1,5 +1,5 @@
-/* ==========================================================================
-   PS5 reference correction — neutral system UI.
+﻿/* ==========================================================================
+   PS5 reference correction â€” neutral system UI.
    Loaded last: overrides the older purple/cyan "console fantasy" layer.
    Reference: PS5 home has a near-black palette, small tiles in the top-left,
    a mostly empty lower area, and a "X Jogar" chip at the bottom-left.
@@ -58,7 +58,7 @@ body.view-trophies .bg-shade { background: rgba(5, 5, 7, 0.86); }
 body.nav-icons .tab.active::before { background: #fff; box-shadow: none; }
 .icon-btn.focused, .icon-btn:hover { background: rgba(255,255,255,.1); }
 .avatar {
-  background: linear-gradient(135deg, #2b313c, #12151c);
+  background: linear-gradient(135deg, #3c7bff, #9b5cff 60%, #ff5ca8);
   box-shadow: 0 0 0 2px rgba(255,255,255,.22);
 }
 
@@ -156,7 +156,7 @@ body.nav-icons .tab.active::before { background: #fff; box-shadow: none; }
 .media-recent .media-item:hover { background: rgba(255,255,255,.14); }
 
 /* ==========================================================================
-   PS5 reference correction — background treatment and motion.
+   PS5 reference correction â€” background treatment and motion.
    Sampled reference: top-left #181c25, center-right #758798, bottom ~#000105.
    In other words: cool blue-gray, left side heavily darkened, bottom black,
    no warm/saturated game art showing through unchecked.
@@ -226,7 +226,7 @@ body.has-bg-art .bg-shade {
 }
 
 /* ==========================================================================
-   Selection frame — only a steady white outline with a soft glow on all four
+   Selection frame â€” only a steady white outline with a soft glow on all four
    edges. No rotating halo, no lightspot, no lightwave, no infinite pulsing.
    ========================================================================== */
 .focusable.focused::after,
@@ -289,7 +289,7 @@ body.has-bg-art .bg-shade {
 }
 
 /* ==========================================================================
-   Welcome → home handoff: the profile fades in place while the home row
+   Welcome â†’ home handoff: the profile fades in place while the home row
    builds underneath it. No loading dots, no separate curtain, no hard cut.
    ========================================================================== */
 #welcome {

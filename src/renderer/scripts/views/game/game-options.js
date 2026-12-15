@@ -71,6 +71,27 @@ const findGameElement = (game) => {
   return queryOne(`#view-${view} .gcard[data-id="${game.id}"] .art`);
 };
 
+const pickImageForGame = async (game, { title, channel, successLabel }) => {
+  const sourceFile = await runCommand('openFileBrowser', {
+    mode: 'image',
+    title,
+  });
+  if (!sourceFile) return;
+  const art = await invokeMain(channel, game.id, sourceFile);
+  if (!art) return;
+  await runCommand('refreshLibrary');
+  runCommand('updateHomeHero', true);
+  runCommand('updateLibraryArt', game.id);
+  runCommand('renderCollections');
+  playSound('confirm');
+  showToast(successLabel, game.title, {
+    kind: 'cover',
+    ms: 2200,
+    sound: false,
+    image: art.cover || art.snap || game.cover,
+  });
+};
+
 const buildGameOptionItems = ({ gameStats, emulator, openCollection, collectionCount }) => [
   { label: 'Jogar', icon: ICONS.play, value: 'play' },
   {
@@ -79,23 +100,25 @@ const buildGameOptionItems = ({ gameStats, emulator, openCollection, collectionC
     value: 'fav',
   },
   {
-    label: 'Adicionar à coleção…',
+    label: 'Adicionar \u00e0 cole\u00e7\u00e3o...',
     icon: ICONS.library,
     right: collectionCount ? `em ${collectionCount}` : null,
     value: 'collection',
   },
   ...(openCollection
-    ? [{ label: `Remover de “${openCollection.name}”`, icon: ICONS.trash, value: 'uncollect' }]
+    ? [{ label: `Remover de "${openCollection.name}"`, icon: ICONS.trash, value: 'uncollect' }]
     : []),
   {
     label: 'Emulador',
     icon: ICONS.chip,
-    right: (emulator.name || '—') + (gameStats.emulator ? '' : ' (padrão)'),
+    right: (emulator.name || '\u2014') + (gameStats.emulator ? '' : ' (padr\u00e3o)'),
     value: 'emu',
   },
   { label: 'Baixar capa novamente', icon: ICONS.image, value: 'cover' },
+  { label: 'Trocar ícone/capa (arquivo...)', icon: ICONS.image, value: 'coverManual' },
+  { label: 'Trocar plano de fundo (arquivo...)', icon: ICONS.image, value: 'backgroundManual' },
   { label: 'Mostrar arquivo no Explorer', icon: ICONS.folder, value: 'folder' },
-  { label: 'Informações', icon: ICONS.info, value: 'info' },
+  { label: 'Informa\u00e7\u00f5es', icon: ICONS.info, value: 'info' },
 ];
 
 export const openGameOptions = async (game) => {
@@ -130,6 +153,18 @@ export const openGameOptions = async (game) => {
   else if (choice === 'cover') {
     await invokeMain('covers:fetch', [game.id], true);
     showToast('Buscando capa', game.title, { kind: 'cover', ms: 2500, image: game.cover });
+  } else if (choice === 'coverManual') {
+    await pickImageForGame(game, {
+      title: 'Escolha a capa do jogo',
+      channel: 'games:setCover',
+      successLabel: 'Capa atualizada',
+    });
+  } else if (choice === 'backgroundManual') {
+    await pickImageForGame(game, {
+      title: 'Escolha o plano de fundo do jogo',
+      channel: 'games:setBackground',
+      successLabel: 'Plano de fundo atualizado',
+    });
   } else if (choice === 'folder') invokeMain('path:open', game.path, true);
   else if (choice === 'info') runCommand('openGameInfo', game);
 };

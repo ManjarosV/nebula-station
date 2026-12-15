@@ -41,20 +41,25 @@ export const buildGameArt = (game) =>
 
 export const mapGamesWithArt = (games) => games.map((game) => ({ ...game, ...buildGameArt(game) }));
 
-export const saveGameBackground = (game, sourceFile) => {
-  const backgroundDir = resolveDataPath(MANUAL_DIR_BY_KIND.snap, game.system);
+
+const saveManualArt = (kind, game, sourceFile) => {
+  const dir = resolveDataPath(MANUAL_DIR_BY_KIND[kind], game.system);
   for (const extension of COVER_IMAGE_EXTENSIONS) {
-    fs.rmSync(path.join(backgroundDir, game.id + extension), { force: true });
+    fs.rmSync(path.join(dir, game.id + extension), { force: true });
   }
   if (!sourceFile) return buildGameArt(game);
-  ensureDirectory(backgroundDir);
+  ensureDirectory(dir);
   const extension = path.extname(sourceFile).toLowerCase();
   const targetExtension = COVER_IMAGE_EXTENSIONS.includes(extension)
     ? extension
     : DEFAULT_BACKGROUND_EXTENSION;
-  fs.copyFileSync(sourceFile, path.join(backgroundDir, game.id + targetExtension));
+  fs.copyFileSync(sourceFile, path.join(dir, game.id + targetExtension));
   return buildGameArt(game);
 };
+
+export const saveGameBackground = (game, sourceFile) => saveManualArt('snap', game, sourceFile);
+
+export const saveGameCover = (game, sourceFile) => saveManualArt('cover', game, sourceFile);
 
 export const saveGeneratedCover = (gameId, systemId, dataUrl) => {
   const coverFile = resolveDataPath('cache', CACHE_DIR_BY_KIND.cover, systemId, `${gameId}.png`);

@@ -1,15 +1,14 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 import path from 'node:path';
+import { getConfig } from '../core/config-store.js';
 import { resolveDataPath } from '../core/app-paths.js';
-import { findPcWallpaperFile, isGeneratedPcWallpaper, removePcWallpapers } from './pc-wallpaper.js';
+import { clearGeneratedPcWallpaper, findPcWallpaperFile, isGeneratedPcWallpaper, removePcWallpapers } from './pc-wallpaper.js';
 
-const SEARCH_URL = 'https://store.steampowered.com/api/storesearch/';
-const STEAM_CDN = 'https://cdn.cloudflare.steamstatic.com/steam/apps';
-const REQUEST_TIMEOUT_MS = 7000;
+const REQUEST_TIMEOUT_MS = 9000;
 const MIN_IMAGE_BYTES = 12000;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const STEAM_CDN = 'https://cdn.cloudflare.steamstatic.com/steam/apps';
 
-/* Literal, official key art / wallpapers for the installed games. */
 const OFFICIAL_WALLPAPERS = [
   {
     test: /cyberpunk/i,
@@ -24,26 +23,51 @@ const OFFICIAL_WALLPAPERS = [
     urls: [
       'https://hoyo.global/wp-content/uploads/2023/08/Secret-Summer-Paradise-official-wallpaper-genshin-1.jpg',
       'https://hoyo.global/wp-content/uploads/2023/08/Shadows-Motion-official-desktop-wallpaper-genshin-1.jpg',
-      'https://upload-static.hoyoverse.com/hk4e/upload/fb/common.jpg',
+      'https://fastcdn.hoyoverse.com/content-v2/plat/124031/5d2ba4371115d26de4c574b28311aed8_3702783840924272019.jpeg',
     ],
   },
   {
-    test: /valorant/i,
+    test: /minecraft/i,
     urls: [
-      'https://cmsassets.rgpub.io/sanity/images/dsfx7636/news/083baed63d306ee9ba41df4971ac0f6bb0222032-1920x1080.jpg?accountingTag=VAL',
-      'https://media.valorant-api.com/maps/7eaecc1b-4337-bbf6-6ab9-04b8f06b3319/splash.png',
-    ],
-  },
-  {
-    test: /osu!?|osu\b/i,
-    urls: [
-      `${STEAM_CDN}/282070/page_bg_generated_v6b.jpg`,
-      `${STEAM_CDN}/282070/library_hero.jpg`,
+      'https://cdn2.steamgriddb.com/hero/8ca070cc4740aa9ef3c4b9d7f3e3f09a.png',
+      `${STEAM_CDN}/1672970/library_hero.jpg`,
     ],
   },
 ];
 
-const fetchWithTimeout = async (url, options = {}) => {
+export const WALLPAPER_SOURCES = [
+  {
+    id: 'auto',
+    label: 'Automatico (recomendado)',
+    desc: 'Tenta arte oficial, depois Steam e por fim SteamGridDB (se houver chave).',
+    needsKey: false,
+  },
+  {
+    id: 'steam',
+    label: 'Steam (oficial)',
+    desc: 'Busca o jogo na loja Steam e baixa hero/header oficial. Sem chave.',
+    needsKey: false,
+  },
+  {
+    id: 'steamgriddb',
+    label: 'SteamGridDB',
+    desc: 'Busca artes em steamgriddb.com (heroes/grids). Requer API key gratuita.',
+    needsKey: true,
+  },
+  {
+    id: 'none',
+    label: 'Nenhuma (desligado)',
+    desc: 'Nao baixa wallpapers da internet.',
+    needsKey: false,
+  },
+];
+
+const normalizeSource = (value) => {
+  const v = String(value || 'auto').trim().toLowerCase();
+  return WALLPAPER_SOURCES.some((s) => s.id === v) ? v : 'auto';
+};
+
+const withTimeout = async (url, options = {}) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -53,75 +77,157 @@ const fetchWithTimeout = async (url, options = {}) => {
   }
 };
 
-const findSteamAppId = async (title) => {
-  const url = `${SEARCH_URL}?term=${encodeURIComponent(title)}&l=english&cc=us`;
-  const response = await fetchWithTimeout(url, { headers: { 'user-agent': 'PS5EmuShell/0.10' } });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  const items = Array.isArray(payload?.items) ? payload.items : [];
-  if (!items.length) return null;
-  const normalized = String(title).toLowerCase();
-  const exact = items.find((item) => String(item.name).toLowerCase() === normalized);
-  return exact?.id ?? items[0]?.id ?? null;
+const downloadBuffer = async (url, options) => {
+  const response = await withTimeout(url, options);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  if (contentType && !contentType.startsWith('image/')) {
+    throw new Error(`content-type inesperado: ${contentType}`);
+  }
+  const arrayBuffer = await response.arrayBuffer();
+  const size = arrayBuffer.byteLength;
+  if (size < MIN_IMAGE_BYTES) throw new Error(`imagem pequena demais (${size}b)`);
+  if (size > MAX_IMAGE_BYTES) throw new Error(`imagem grande demais (${size}b)`);
+  return Buffer.from(arrayBuffer);
 };
 
-const downloadImage = async (url) => {
-  const response = await fetchWithTimeout(url, {
-    headers: { 'user-agent': 'Mozilla/5.0 PS5EmuShell' },
-  });
-  if (!response.ok) return null;
-  const type = response.headers.get('content-type') || '';
-  if (!type.startsWith('image/')) return null;
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length < MIN_IMAGE_BYTES || buffer.length > MAX_IMAGE_BYTES) return null;
-  return { buffer, extension: type.includes('png') ? '.png' : '.jpg' };
+const saveBufferAsWallpaper = (gameId, url, buffer) => {
+  const dir = resolveDataPath('backgrounds', 'pc');
+  fs.mkdirSync(dir, { recursive: true });
+  let ext = path.extname(new URL(url).pathname || '').toLowerCase();
+  if (ext === '.jpeg') ext = '.jpg';
+  if (!['.jpg', '.png', '.webp'].includes(ext)) ext = '.jpg';
+  removePcWallpapers(gameId);
+  const file = path.join(dir, `${gameId}${ext}`);
+  fs.writeFileSync(file, buffer);
+  clearGeneratedPcWallpaper(gameId);
+  return file;
 };
 
-const saveWallpaper = async (game, urls) => {
+const tryUrls = async (gameId, urls, options) => {
   for (const url of urls) {
+    if (!url) continue;
     try {
-      const image = await downloadImage(url);
-      if (!image) continue;
-      removePcWallpapers(game.id);
-      const dir = resolveDataPath('backgrounds', 'pc');
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, `${game.id}${image.extension}`), image.buffer);
+      const buffer = await downloadBuffer(url, options);
+      saveBufferAsWallpaper(gameId, url, buffer);
+      console.log(`[wallpaper] OK ${gameId} <- ${url}`);
       return true;
-    } catch (error) {
-      console.error(`Falha ao baixar ${url} para ${game.title}`, error);
+    } catch (err) {
+      console.warn(`[wallpaper] falha ${url}: ${err?.message || err}`);
     }
   }
   return false;
 };
 
-/**
- * Baixa a arte literal do jogo. Nunca sobrescreve wallpapers manuais;
- * apenas substitui placeholders locais pela arte oficial da rede.
- */
-export const downloadPcWallpaper = async (game) => {
-  if (!game || !game.id) return false;
-  if (findPcWallpaperFile(game.id) && !isGeneratedPcWallpaper(game.id)) return false;
-  const title = game.title || path.basename(String(game.exe || ''), '.exe');
-  const curated = OFFICIAL_WALLPAPERS.find((entry) => entry.test.test(title));
-  if (curated && (await saveWallpaper(game, curated.urls))) return true;
-  try {
-    const appId = await findSteamAppId(title);
-    if (!appId) return false;
-    return await saveWallpaper(game, [
-      `${STEAM_CDN}/${appId}/page_bg_generated_v6b.jpg`,
-      `${STEAM_CDN}/${appId}/library_hero.jpg`,
-      `${STEAM_CDN}/${appId}/header.jpg`,
-    ]);
-  } catch (error) {
-    console.error(`Falha ao buscar arte online de ${game.title}`, error);
+const searchSteamAppId = async (title) => {
+  const clean = String(title || '').replace(/[™®©]/g, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(clean)}&l=english&cc=us`;
+  const response = await withTimeout(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 NebulaStation/1.0', Accept: 'application/json' },
+  });
+  if (!response.ok) throw new Error(`Steam search HTTP ${response.status}`);
+  const data = await response.json();
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const want = clean.toLowerCase();
+  const exact = items.find((it) => String(it?.name || '').toLowerCase() === want);
+  const best = exact || items[0];
+  const id = best?.id;
+  return id ? String(id) : null;
+};
+
+const steamUrlsForAppId = (appId) => ([
+  `${STEAM_CDN}/${appId}/library_hero.jpg`,
+  `${STEAM_CDN}/${appId}/page_bg_generated_v6b.jpg`,
+  `${STEAM_CDN}/${appId}/library_600x900.jpg`,
+  `${STEAM_CDN}/${appId}/header.jpg`,
+]);
+
+const trySteam = async (game) => {
+  const appId = await searchSteamAppId(game.title);
+  if (!appId) {
+    console.log(`[wallpaper] steam: sem match para "${game.title}"`);
+    return false;
+  }
+  return await tryUrls(game.id, steamUrlsForAppId(appId), {
+    headers: { 'User-Agent': 'Mozilla/5.0 NebulaStation/1.0' },
+  });
+};
+
+const trySteamGridDb = async (game, apiKey) => {
+  const key = String(apiKey || '').trim();
+  if (!key) {
+    console.log('[wallpaper] steamgriddb: chave vazia, pulando');
+    return false;
+  }
+  const term = String(game.title || '').replace(/[™®©]/g, '').trim();
+  if (!term) return false;
+  const searchUrl = `https://www.steamgriddb.com/api/v2/search/autocomplete/${encodeURIComponent(term)}`;
+  const headers = { Authorization: `Bearer ${key}`, Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 NebulaStation/1.0' };
+  const searchResp = await withTimeout(searchUrl, { headers });
+  if (!searchResp.ok) throw new Error(`SGDB search HTTP ${searchResp.status}`);
+  const searchData = await searchResp.json();
+  const match = Array.isArray(searchData?.data) ? searchData.data[0] : null;
+  const gameId = match?.id;
+  if (!gameId) {
+    console.log(`[wallpaper] steamgriddb: sem match para "${game.title}"`);
+    return false;
+  }
+  for (const kind of ['heroes', 'grids']) {
+    const artUrl = `https://www.steamgriddb.com/api/v2/${kind}/game/${gameId}?dimensions=1920x620,3840x1240,1920x1080,1280x720&styles=alternate,blurred,material`;
+    const artResp = await withTimeout(artUrl, { headers });
+    if (!artResp.ok) continue;
+    const artData = await artResp.json();
+    const items = Array.isArray(artData?.data) ? artData.data : [];
+    const urls = items.map((it) => it?.url).filter(Boolean).slice(0, 6);
+    if (await tryUrls(game.id, urls, { headers: { 'User-Agent': 'Mozilla/5.0 NebulaStation/1.0' } })) return true;
   }
   return false;
 };
 
-export const downloadAllPcWallpapers = async (games) => {
-  let changed = false;
-  for (const game of games) {
-    if (await downloadPcWallpaper(game)) changed = true;
+const tryOfficial = async (game) => {
+  const curated = OFFICIAL_WALLPAPERS.find((entry) => entry.test.test(game.title));
+  if (!curated) return false;
+  return await tryUrls(game.id, curated.urls, { headers: { 'User-Agent': 'Mozilla/5.0 NebulaStation/1.0' } });
+};
+
+export const downloadPcWallpaper = async (game, options = {}) => {
+  if (!game?.id || !game?.title) return false;
+  const force = options.force === true;
+  const config = getConfig();
+  const source = normalizeSource(options.source ?? config.wallpaperSource ?? 'auto');
+  if (source === 'none' && !force) return false;
+
+  const existing = findPcWallpaperFile(game.id);
+  if (existing && !force && !isGeneratedPcWallpaper(game.id)) return false;
+
+  console.log(`[wallpaper] buscando "${game.title}" (source=${source}, force=${force})`);
+  try {
+    if (await tryOfficial(game)) return true;
+
+    if (source === 'steam') return await trySteam(game);
+    if (source === 'steamgriddb') return await trySteamGridDb(game, config.steamGridDbKey);
+    if (source === 'none') return false;
+
+    if (await trySteam(game)) return true;
+    if (String(config.steamGridDbKey || '').trim()) {
+      if (await trySteamGridDb(game, config.steamGridDbKey)) return true;
+    }
+    return false;
+  } catch (error) {
+    console.error(`[wallpaper] erro ao buscar "${game.title}":`, error?.message || error);
+    return false;
   }
+};
+
+export const downloadAllPcWallpapers = async (games, options = {}) => {
+  let changed = 0;
+  const list = Array.isArray(games) ? games : [];
+  for (const game of list) {
+    if (await downloadPcWallpaper(game, options)) changed += 1;
+  }
+  console.log(`[wallpaper] lote concluido: ${changed}/${list.length} atualizados`);
   return changed;
 };
+
+export const getWallpaperSourceOptions = () => WALLPAPER_SOURCES.map((s) => ({ ...s }));

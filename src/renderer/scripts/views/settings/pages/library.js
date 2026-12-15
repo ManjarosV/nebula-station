@@ -4,6 +4,7 @@ import { cloneJson } from '../../../core/dom.js';
 import { getState } from '../../../core/store.js';
 import { ICONS } from '../../../ui/icons.js';
 import { openConfirm } from '../../../ui/modal.js';
+import { showToast } from '../../../ui/toast.js';
 import { countGamesBySystem } from '../settings-helpers.js';
 
 const restoreDefaultSystems = async (context) => {
@@ -61,6 +62,25 @@ export const buildLibraryRows = (context) => {
       },
       noCheck: true,
     },
+    {
+      type: 'button',
+      icon: ICONS.trash,
+      label: 'Limpar lista de jogos removidos',
+      desc: 'Se você removeu um jogo do launcher e quer que a detecção automática o encontre de novo, limpe essa lista e escaneie.',
+      run: async () => {
+        const count = await invokeMain('pcgames:removedCount').catch(() => 0);
+        const isConfirmed = await openConfirm(
+          'Limpar lista de removidos?',
+          count
+            ? `${count} jogo(s) removido(s) poderão ser detectados novamente no próximo scan.`
+            : 'Nenhum jogo está marcado como removido. Mesmo assim, deseja limpar a lista?',
+          { ok: 'Limpar' },
+        );
+        if (!isConfirmed) return;
+        await invokeMain('pcgames:clearRemoved');
+        showToast('Lista de removidos limpa', 'Execute um scan para redetectar.', { kind: 'collectionRemove' });
+      },
+    },
     { type: 'section', label: 'Ações' },
     {
       type: 'button',
@@ -77,4 +97,5 @@ export const buildLibraryRows = (context) => {
       desc: 'Volta os 5 sistemas e 7 emuladores originais.',
       run: () => restoreDefaultSystems(context),
     },
-  ];};
+  ];
+};

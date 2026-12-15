@@ -16,6 +16,8 @@ import {
   ensurePcGameArt,
   ensurePcWallpaper,
 } from '../library/pc-wallpaper.js';
+import { downloadAllPcWallpapers, getWallpaperSourceOptions } from '../library/pc-art-network.js';
+import { clearRemovedGames, countRemovedGames } from '../library/removed-games.js';
 
 const buildIconDataUrl = (iconFile) => {
   const mimeType = iconFile.endsWith('.png') ? 'image/png' : 'image/x-icon';
@@ -26,7 +28,7 @@ export const registerPcGamesIpc = (context) => {
   ipcMain.handle('pcgames:info', (_event, exe) => readPcGameInfo(exe));
 
   ipcMain.handle('pcgames:add', async (_event, exe, title) => {
-    const result = await createPcGame(exe, title, context.readFileIcon);
+    const result = await createPcGame(exe, title, context.readFileIcon, Date.now(), { allowRemoved: true });
     if (result.ok) {
       await ensurePcGameArt({ id: result.id, exe }, context.readFileIcon);
       await context.rescanLibrary();
@@ -80,5 +82,26 @@ export const registerPcGamesIpc = (context) => {
   ipcMain.handle('pcgames:scanShortcuts', async () => {
     const added = await context.scanShortcuts();
     return added || [];
+  });
+
+  ipcMain.handle('pcgames:wallpaperSources', () => getWallpaperSourceOptions());
+
+  ipcMain.handle('pcgames:downloadWallpapers', async (_event, gameIds = null) => {
+    const selected = Array.isArray(gameIds) && gameIds.length ? new Set(gameIds.map(String)) : null;
+    const games = listPcGames().filter((game) => !selected || selected.has(String(game.id)));
+    const changed = await downloadAllPcWallpapers(games, { force: true });
+    if (changed) await context.rescanLibrary();
+    return { changed, count: games.length };
+  });
+
+  ipcMain.handle('pcgames:removedCount', () => countRemovedGames());
+
+  ipcMain.handle('pcgames:clearRemoved', async (_event, options = {}) => {
+    clearRemovedGames();
+    if (options?.rescan && typeof context.scanShortcuts === 'function') {
+      await context.scanShortcuts();
+    }
+    await context.rescanLibrary();
+    return { ok: true };
   });
 };

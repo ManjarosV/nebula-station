@@ -101,12 +101,8 @@
       progress.classList.add('show');
       setProgress(100);
       show();
-    } else if (state.status === 'error') {
-      title.textContent = 'Falha na atualização';
-      text.textContent = state.message || 'Não foi possível verificar/baixar. Tente de novo.';
-      action.textContent = 'Tentar de novo';
-      show();
-    } else if (state.status === 'not-available' || state.status === 'idle' || state.status === 'dev') {
+    } else {
+      // Sem atualizacao, dev, disabled, erro de checagem automatica: nada na tela.
       hide();
     }
   };

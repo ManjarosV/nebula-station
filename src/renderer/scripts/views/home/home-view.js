@@ -119,7 +119,7 @@ const readTileSize = () =>
   parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) ||
   DEFAULT_TILE_SIZE_PX;
 
-const updateRowLabel = ({ item, tileSize, selectedSize }) => {
+const updateRowLabel = ({ item, tileSize, selectedSize, rowWidth }) => {
   const { label, row } = elements;
   if (item) {
     const state = getState();
@@ -132,7 +132,8 @@ const updateRowLabel = ({ item, tileSize, selectedSize }) => {
         ? `<span class="rl-fav">${ICONS.starFill}</span>`
         : ''
       : `<span class="rl-count">${state.games.length} jogos</span>`;
-    label.style.maxWidth = `${Math.max(MIN_LABEL_WIDTH_PX, (row.clientWidth || innerWidth) - selectedSize - 40)}px`;
+    const width = rowWidth || row.clientWidth || innerWidth;
+    label.style.maxWidth = `${Math.max(MIN_LABEL_WIDTH_PX, width - selectedSize - 40)}px`;
     label.style.transform = `translate(${selectedSize + 22}px, ${tileSize + 18}px)`;
   }
   label.classList.toggle('show', Boolean(item));
@@ -151,13 +152,14 @@ const removeStaleTiles = ({ from, to }) => {
 const layoutRow = (isInstant) => {
   const tileSize = readTileSize();
   const stride = tileSize + TILE_GAP_PX;
+  const rowWidth = elements.row.clientWidth || innerWidth;
   const scale = getFocusedElement() === elements.row ? FOCUSED_TILE_SCALE : UNFOCUSED_TILE_SCALE;
   const selectedSize = tileSize * scale;
-  updateRowLabel({ item: getCurrentItem(), tileSize, selectedSize });
+  updateRowLabel({ item: getCurrentItem(), tileSize, selectedSize, rowWidth });
   const range = calculateVisibleRange({
     selectedIndex,
     itemCount: items.length,
-    rowWidth: elements.row.clientWidth || innerWidth,
+    rowWidth,
     stride,
   });
   removeStaleTiles(range);
@@ -180,11 +182,17 @@ const layoutRow = (isInstant) => {
     tile.classList.toggle('sel', isSelected);
     if (isInstant) tile.classList.add('no-anim');
   }
-  forceReflow(elements.track);
-  requestAnimationFrame(() => {
-    for (const tile of freshTiles) tile.classList.remove('no-anim');
-    if (isInstant) for (const tile of tiles.values()) tile.classList.remove('no-anim');
-  });
+  if (isInstant) {
+    forceReflow(elements.track);
+    requestAnimationFrame(() => {
+      for (const tile of freshTiles) tile.classList.remove('no-anim');
+      for (const tile of tiles.values()) tile.classList.remove('no-anim');
+    });
+  } else if (freshTiles.length) {
+    requestAnimationFrame(() => {
+      for (const tile of freshTiles) tile.classList.remove('no-anim');
+    });
+  }
 };
 
 const renderLibraryHero = (hero, buttons) => {

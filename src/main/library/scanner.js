@@ -294,5 +294,18 @@ export const scanLibrary = async (now = Date.now()) => {
   return sortedGames;
 };
 
-export const loadCachedLibrary = () =>
-  readJsonFileOrDefault(resolveDataPath(DATA_FILES.library), { games: [] }).games ?? [];
+const isExistingGamePath = (game) => {
+  const raw = String(game?.path || game?.romPath || game?.file || '').trim();
+  if (!raw) return true; // keep entries without path (shouldn't happen)
+  try {
+    return fsSync.existsSync(path.resolve(raw));
+  } catch {
+    return false;
+  }
+};
+
+export const loadCachedLibrary = () => {
+  const games = readJsonFileOrDefault(resolveDataPath(DATA_FILES.library), { games: [] }).games ?? [];
+  // Drop stale entries whose target file no longer exists (uninstalled/removed from disk).
+  return Array.isArray(games) ? games.filter(isExistingGamePath) : [];
+};

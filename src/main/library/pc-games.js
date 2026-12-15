@@ -14,6 +14,7 @@ import { resolveConfigPath, toPortablePath } from '../core/config-store.js';
 import { readJsonFileOrDefault, writeJsonFile } from '../core/json-file.js';
 import { saveExeIcon } from './exe-icon.js';
 import { calculateGameId } from './rom-titles.js';
+import { markGameRemoved, unmarkGameRemoved, isRemovedGame } from './removed-games.js';
 
 const ICON_EXTENSIONS = ['.png', '.ico'];
 const MIN_SUGGESTED_TITLE_LENGTH = 2;
@@ -22,9 +23,27 @@ const PRODUCT_INFO_SCRIPT =
 
 const resolveIconDir = () => resolveDataPath('cache', 'icons');
 
+const pathExists = (filePath) => {
+  const full = resolveConfigPath(filePath);
+  if (!full) return false;
+  try { return fs.existsSync(full); } catch { return false; }
+};
+
 export const listPcGames = () => {
   const pcGames = readJsonFileOrDefault(resolveDataPath(DATA_FILES.pcGames), []);
-  return Array.isArray(pcGames) ? pcGames : [];
+  const list = Array.isArray(pcGames) ? pcGames : [];
+  let changed = false;
+  const filtered = list.filter((pcGame) => {
+    const exe = String(pcGame?.exe || '');
+    const id = String(pcGame?.id || '');
+    // Drop entries whose executable was removed from disk (user uninstalled/moved).
+    if (exe && !pathExists(exe)) { changed = true; return false; }
+    // Drop entries the user explicitly removed from the launcher.
+    if (isRemovedGame({ id, filePath: resolveConfigPath(exe) })) { changed = true; return false; }
+    return true;
+  });
+  if (changed) savePcGames(filtered);
+  return filtered;
 };
 
 const savePcGames = (pcGames) => writeJsonFile(resolveDataPath(DATA_FILES.pcGames), pcGames);
@@ -53,11 +72,29 @@ export const mapPcGameToLibraryEntry = (pcGame, { fullPath, sizeBytes }) => ({
   added: pcGame.added || 0,
 });
 
-export const listPcLibraryEntries = () =>
-  listPcGames().map((pcGame) => {
+export const listPcLibraryEntries = () => {
+  const games = listPcGames();
+  const kept = [];
+  let pruned = false;
+
+  for (const pcGame of games) {
+    const fullPath = resolveConfigPath(pcGame.exe);
+    if (!fs.existsSync(fullPath)) {
+      // Jogo desinstalado/removido do PC: sai da interface.
+      // Não marca como "removido pelo usuário" — se reinstalar, pode voltar.
+      pruned = true;
+      continue;
+    }
+    kept.push(pcGame);
+  }
+
+  if (pruned) writePcGames(kept);
+
+  return kept.map((pcGame) => {
     const fullPath = resolveConfigPath(pcGame.exe);
     return mapPcGameToLibraryEntry(pcGame, { fullPath, sizeBytes: readFileSizeOrZero(fullPath) });
   });
+};
 
 export const buildFallbackTitle = (exePath) => {
   const folderName = path.basename(path.dirname(exePath));
@@ -117,11 +154,14 @@ export const savePcGameIcon = async (gameId, exe, readFileIcon) => {
   }
 };
 
-export const createPcGame = async (exe, title, readFileIcon, now = Date.now()) => {
+export const createPcGame = async (exe, title, readFileIcon, now = Date.now(), { allowRemoved = false } = {}) => {
   const exePath = resolveConfigPath(exe);
   if (!fs.existsSync(exePath)) return { ok: false, error: MESSAGES.pcExecutableNotFound };
-  const pcGames = listPcGames();
   const gameId = calculatePcGameId(exePath);
+  const removed = isRemovedGame({ id: gameId, filePath: exePath });
+  if (removed && !allowRemoved) return { ok: false, error: 'removed', removed: true, id: gameId };
+  if (removed && allowRemoved) unmarkGameRemoved({ id: gameId, filePath: exePath });
+  const pcGames = listPcGames();
   const existingGame = pcGames.find((pcGame) => pcGame.id === gameId);
   const nextGames = existingGame
     ? pcGames.map((pcGame) => (pcGame.id === gameId ? { ...pcGame, title } : pcGame))
@@ -145,7 +185,17 @@ export const updatePcGame = (gameId, patch) => {
 };
 
 export const deletePcGame = (gameId) => {
-  savePcGames(listPcGames().filter((pcGame) => pcGame.id !== gameId));
+  const all = (() => {
+    const raw = readJsonFileOrDefault(resolveDataPath(DATA_FILES.pcGames), []);
+    return Array.isArray(raw) ? raw : [];
+  })();
+  const target = all.find((pcGame) => pcGame.id === gameId);
+  if (target) {
+    markGameRemoved({ id: gameId, filePath: resolveConfigPath(target.exe) });
+  } else {
+    markGameRemoved({ id: gameId, filePath: '' });
+  }
+  savePcGames(all.filter((pcGame) => pcGame.id !== gameId));
   const generatedFiles = [
     ...ICON_EXTENSIONS.map((extension) => path.join(resolveIconDir(), gameId + extension)),
     resolveDataPath('cache', 'covers', PC_SYSTEM_ID, `${gameId}.png`),
@@ -160,3 +210,9 @@ export const findPcGameIconFile = (gameId) =>
   ICON_EXTENSIONS.map((extension) => path.join(resolveIconDir(), gameId + extension)).find((file) =>
     fs.existsSync(file),
   ) ?? null;
+
+export const isPcGameRemoved = (exePath) => {
+  const full = resolveConfigPath(exePath);
+  const id = calculatePcGameId(full);
+  return isRemovedGame({ id, filePath: full });
+};

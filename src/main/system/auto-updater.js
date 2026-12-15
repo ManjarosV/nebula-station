@@ -1,4 +1,6 @@
-﻿import { app, ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const state = {
   status: 'idle', // idle|checking|available|downloading|downloaded|not-available|error|dev|disabled
@@ -35,12 +37,20 @@ export const initAutoUpdater = ({ sendToRenderer }) => {
 
     registerIpc(send);
 
+    // Portable/unpacked installs (no app-update.yml) should not spam a scary error.
+    const updateConfigPath = path.join(process.resourcesPath || '', 'app-update.yml');
+    const hasUpdateConfig = !!process.resourcesPath && fs.existsSync(updateConfigPath);
+    if (!hasUpdateConfig) {
+      Object.assign(state, { status: 'disabled', message: 'Auto-update indisponivel neste build (sem app-update.yml).' });
+      return;
+    }
+
     // Defer load+check so the packaged app window paints without jank.
     setTimeout(async () => {
       try {
         const autoUpdater = await getUpdater();
         if (!autoUpdater || typeof autoUpdater.checkForUpdates !== 'function') {
-          emit(send, { status: 'disabled', message: 'Auto-update indisponível neste build.' });
+          emit(send, { status: 'disabled', message: 'Auto-update indisponivel neste build.' });
           return;
         }
         autoUpdater.autoDownload = false; // user chooses to download
