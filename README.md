@@ -120,3 +120,7 @@ requisites.md  # requisitos de emuladores por sistema
 ## Licença
 
 [MIT](./LICENSE) — 2026 ManjarosV.
+
+## 
+
+Se puder deixar um elogio, ou uma estrela já ajuda muito á continuar o projeto :)
