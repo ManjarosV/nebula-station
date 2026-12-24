@@ -5,7 +5,7 @@ import { PC_GAME_EMPTY_POLLS_TO_FINISH, PC_GAME_WATCH_MS, WINDOWS_EMULATOR } fro
 import { MESSAGES } from '../constants/messages.js';
 import { findSystemById, getBaseDir, resolveConfigPath } from '../core/config-store.js';
 import { appendLauncherLog } from '../core/launcher-log.js';
-import { listProcessesInFolder, listRunningProcesses } from '../system/processes.js';
+import { listProcessesInFolder } from '../system/processes.js';
 import { buildEmulatorArguments } from './command-line.js';
 
 import { isWindows as IS_WINDOWS } from '../../platform/index.js';
@@ -95,7 +95,7 @@ const startPcGame = ({ game, onExit, openWithShell }) => {
       }
       finish(-1, error.message);
     });
-    child.on('exit', (code) => { isChildAlive = false; if (code === 0) exitedCleanlyAt = Date.now(); });
+    child.on('exit', () => { isChildAlive = false; });
   } else {
     isChildAlive = false;
     openWithShell(exePath);
@@ -103,23 +103,11 @@ const startPcGame = ({ game, onExit, openWithShell }) => {
 
   watchTimer = setInterval(() => {
     if (isChildAlive) return;
-    const inFolder = listProcessesInFolder(gameDir).filter((p) => !initialProcessIds.has(p.pid));
-    let matched = inFolder.filter((p) => path.basename(p.exe).toLowerCase() === gameExeName);
-    // Linux fallback: forked/detached games may resolve to a different path; match by basename globally.
-    if (!matched.length && !IS_WINDOWS) {
-      try {
-        matched = listRunningProcesses().filter((p) => !initialProcessIds.has(p.pid) && path.basename(p.exe).toLowerCase() === gameExeName);
-      } catch { /* ignore */ }
-    }
-    // Only trust "any new process in folder" when the folder is not a shared system bin dir (e.g. /usr/bin would match unrelated processes).
-    const sharedDir = !IS_WINDOWS && /^(\/usr\/bin|\/usr\/sbin|\/bin|\/sbin|\/usr\/local\/bin)$/i.test(path.resolve(gameDir || ''));
-    const tracked = matched.length ? matched : (sharedDir ? [] : inFolder);
-    currentSession.processIds = tracked.map((p) => p.pid);
-    const gameStillRunning = tracked.length > 0;
+    const newProcesses = listProcessesInFolder(gameDir).filter((p) => !initialProcessIds.has(p.pid));
+    currentSession.processIds = newProcesses.map((p) => p.pid);
+    const gameStillRunning = newProcesses.some((p) => path.basename(p.exe).toLowerCase() === gameExeName);
     emptyPolls = gameStillRunning ? 0 : emptyPolls + 1;
-    // grace period on Linux for single-instance/forking launchers (hand-off to existing instance)
-    const minWaitMs = IS_WINDOWS ? 0 : 10000;
-    if (emptyPolls >= PC_GAME_EMPTY_POLLS_TO_FINISH && (Date.now() - startedAt) >= minWaitMs) finish(0, null);
+    if (emptyPolls >= PC_GAME_EMPTY_POLLS_TO_FINISH) finish(0, null);
   }, PC_GAME_WATCH_MS);
 
   return { ok: true, emulator: WINDOWS_EMULATOR.id, emulatorName: WINDOWS_EMULATOR.name };

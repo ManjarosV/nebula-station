@@ -18,6 +18,10 @@ const findRingShape = (element) => {
 };
 
 const hideRing = () => {
+  if (!ringElement) {
+    lastPlacementKey = null;
+    return;
+  }
   ringElement.classList.remove('show');
   lastPlacementKey = null;
 };

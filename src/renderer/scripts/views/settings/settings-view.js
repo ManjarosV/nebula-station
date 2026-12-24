@@ -1,4 +1,4 @@
-﻿import { invokeMain, listenToMain } from '../../core/api.js';
+import { invokeMain, listenToMain } from '../../core/api.js';
 import { registerCommands, runCommand } from '../../core/commands.js';
 import {
   cloneJson,
@@ -18,7 +18,6 @@ import { playSound } from '../../ui/sound.js';
 import { openKeyboard } from '../../ui/virtual-keyboard.js';
 import { registerPcGamesCommands } from '../pc-games/add-games.js';
 import { buildAboutRows } from './pages/about.js';
-import { buildResourcesRows, openResourceUrl } from './pages/resources.js';
 import { buildAppearanceRows } from './pages/appearance.js';
 import { buildControlsRows } from './pages/controls.js';
 import { buildCoversRows } from './pages/covers.js';
@@ -66,7 +65,6 @@ const PAGE_BUILDERS = {
   controls: buildControlsRows,
   covers: buildCoversRows,
   library: buildLibraryRows,
-  resources: buildResourcesRows,
   about: buildAboutRows,
 };
 
@@ -142,7 +140,7 @@ const renderCrumbs = () => {
   const [kind, argument] = currentPage.split(':');
   if (kind !== 'system') return '';
   const system = getDraft().systems.find((candidate) => candidate.id === argument) || {};
-  return `Sistemas e emuladores  â€º  ${escapeHtml(system.name || '')}`;
+  return `Sistemas e emuladores  ›  ${escapeHtml(system.name || '')}`;
 };
 
 const attachNavHandlers = () => {
@@ -328,10 +326,6 @@ const ROW_CLICK_HANDLERS = {
   path: (row) => pickRowPath(row),
   link: async (row) => {
     playSound('select');
-    if (row.url) {
-      await openResourceUrl(row.url);
-      return;
-    }
     await goToPage(row.go);
     focusContent();
   },
@@ -525,4 +519,3 @@ export const initSettingsView = () => {
     installMissingEmulators: () => installMissingEmulators(context),
   });
 };
-

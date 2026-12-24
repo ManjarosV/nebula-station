@@ -67,13 +67,6 @@ export const registerFileIpc = (context) => {
     return true;
   });
 
-  ipcMain.handle('url:open', async (_event, rawUrl) => {
-    const value = String(rawUrl ?? '').trim();
-    if (!/^https?:\/\//i.test(value)) return false;
-    await shell.openExternal(value);
-    return true;
-  });
-
   ipcMain.handle('emu:open', (_event, exe) => {
     const exePath = resolveConfigPath(exe);
     if (!fs.existsSync(exePath)) return false;

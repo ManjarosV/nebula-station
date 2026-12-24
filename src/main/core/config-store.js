@@ -41,12 +41,16 @@ export const saveConfig = (nextConfig) => {
 };
 
 export const loadConfig = () => {
+  const defaultConfig = buildCurrentDefaultConfig();
+  const savedConfig = readJsonFileOrDefault(resolveDataPath(DATA_FILES.config), null);
+  const baseDir = path.resolve(resolveRootPath(), (savedConfig && savedConfig.baseDir) || defaultConfig.baseDir || '..');
   const { config, hasChanged } = migrateConfig({
-    savedConfig: readJsonFileOrDefault(resolveDataPath(DATA_FILES.config), null),
-    defaultConfig: buildCurrentDefaultConfig(),
+    savedConfig,
+    defaultConfig,
     catalogSystems: buildSystemCatalog(),
     pcSystem: buildPcSystem(),
     avatarFileNames: listBundledAvatarFileNames(),
+    baseDir,
   });
   currentConfig = config;
   if (hasChanged) saveConfig(config);

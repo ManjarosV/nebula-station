@@ -133,16 +133,14 @@ export const buildGeneralRows = (context) => {
     {
       type: 'select',
       label: 'Duração da inicialização',
-      desc: 'Controle a velocidade do boot. "Instantâneo" pula as animações (recomendado no Windows).',
+      desc: 'Entre 1,5 e 3 segundos. Pode ser pulada após o estado mínimo.',
       options: [
-        { v: 0, l: 'Instantâneo (recomendado)' },
-        { v: 600, l: 'Rápido (0,6 s)' },
         { v: 1500, l: 'Curta (1,5 s)' },
         { v: 1800, l: 'Padrão (1,8 s)' },
         { v: 2400, l: 'Longa (2,4 s)' },
         { v: 3000, l: 'Mais longa (3,0 s)' },
       ],
-      get: () => (Number.isFinite(Number(config.bootDurationMs)) ? Number(config.bootDurationMs) : 0),
+      get: () => config.bootDurationMs ?? 1800,
       set: (value) => {
         config.bootDurationMs = Number(value);
       },
@@ -186,7 +184,7 @@ export const buildGeneralRows = (context) => {
         { v: 2000, l: 'Longo (2,0 s)' },
         { v: 3000, l: 'Mais longo (3,0 s)' },
       ],
-      get: () => config.preparationMinMs ?? 0,
+      get: () => config.preparationMinMs ?? 1200,
       set: (value) => {
         config.preparationMinMs = Number(value);
       },

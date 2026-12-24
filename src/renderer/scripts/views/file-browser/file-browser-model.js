@@ -61,7 +61,7 @@ export const buildNativePickerOptions = (mode, dir) => ({
   filters:
     mode === 'image'
       ? [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
-      : [{ name: 'Arquivos de jogo (Linux)', extensions: ['AppImage','appimage','sh','run','bin','x86_64','x86','desktop','exe'] }],
+      : [{ name: 'Arquivos de jogo (Linux/Windows)', extensions: ['AppImage','appimage','sh','run','bin','x86_64','x86','desktop','exe'] }],
 });
 
 export const listFileBrowserHints = (mode) => [

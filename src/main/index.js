@@ -91,30 +91,17 @@ import {
 let isConsoleMode =
   process.argv.includes('--console-mode') || process.env.EMU_CONSOLE_MODE === '1';
 
-const isAppImage = Boolean(process.env.APPIMAGE);
 const rootDir = resolveRootDir({ isPackaged: app.isPackaged, execPath: process.execPath });
-const portableRoot =
-  app.isPackaged && !isAppImage ? findPortableRootDir(path.dirname(process.execPath)) : null;
-const resolveDefaultDataDir = () => {
-  if (process.env.EMU_DATA) return path.resolve(process.env.EMU_DATA);
-  if (portableRoot) return path.join(rootDir, DATA_DIR_NAME);
-  if (app.isPackaged) return path.join(app.getPath('appData'), 'nebula-station');
-  return path.join(rootDir, DATA_DIR_NAME);
-};
-
-let defaultDataDir = resolveDefaultDataDir();
+const portableRoot = app.isPackaged ? findPortableRootDir(path.dirname(process.execPath)) : null;
+const defaultDataDir = process.env.EMU_DATA
+  ? path.resolve(process.env.EMU_DATA)
+  : portableRoot
+    ? path.join(rootDir, DATA_DIR_NAME)
+    : app.isPackaged
+      ? path.join(app.getPath('appData'), 'nebula-station')
+      : path.join(rootDir, DATA_DIR_NAME);
 configureAppPaths({ rootDir, dataDir: defaultDataDir });
-try {
-  app.setPath('userData', ensureDirectory(resolveDataPath(ELECTRON_DATA_DIR)));
-} catch (err) {
-  if (!app.isPackaged || process.env.EMU_DATA) throw err;
-  const fallbackDataDir = path.join(app.getPath('appData'), 'nebula-station');
-  if (fallbackDataDir === defaultDataDir) throw err;
-  console.warn('[paths] data dir not writable, falling back to appData:', err?.message || err);
-  defaultDataDir = fallbackDataDir;
-  configureAppPaths({ rootDir, dataDir: defaultDataDir });
-  app.setPath('userData', ensureDirectory(resolveDataPath(ELECTRON_DATA_DIR)));
-}
+app.setPath('userData', ensureDirectory(resolveDataPath(ELECTRON_DATA_DIR)));
 
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();

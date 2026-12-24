@@ -1,4 +1,6 @@
 import { CUSTOM_AVATAR_PREFIX } from '../constants/app.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const MERGED_SECTIONS = [
   'killCombo',
@@ -24,53 +26,88 @@ const mergeWithDefaults = (savedConfig, defaultConfig) => {
   };
 };
 
-const isWindowsExePath = (value = '') => /\.exe$/i.test(String(value)) || String(value).includes('\\');
+const isWindowsExe = (exe) => typeof exe === 'string' && /\.exe$/i.test(exe.trim());
 
-const withMissingCatalogEmulators = (systems, catalogSystems) => {
-  let hasChanged = false;
-  const nextSystems = systems.map((system) => {
-    const catalogSystem = catalogSystems.find((candidate) => candidate.id === system.id);
-    if (!catalogSystem) return system;
-    const missingEmulators = catalogSystem.emulators.filter(
-      (emulator) => !system.emulators.some((existing) => existing.id === emulator.id),
-    );
-    let emulators = missingEmulators.length ? [...system.emulators, ...missingEmulators] : system.emulators;
-    if (missingEmulators.length) hasChanged = true;
+const resolveMaybe = (baseDir, exe) => {
+  if (!exe || typeof exe !== 'string') return '';
+  const t = exe.trim();
+  if (!t) return '';
+  return path.isAbsolute(t) ? t : path.join(baseDir, t);
+};
 
-    // On Linux, heal legacy Windows-only emulator paths and drop obsolete Windows-only entries.
-    if (process.platform !== 'win32') {
-      const beforeLen = emulators.length;
-      emulators = emulators.filter((emulator) => {
-        const inCatalog = catalogSystem.emulators.some((candidate) => candidate.id === emulator.id);
-        // Keep catalog emulators and any custom non-Windows emulator the user may have added.
-        return inCatalog || !isWindowsExePath(emulator.exe);
-      });
-      if (emulators.length !== beforeLen) hasChanged = true;
-
-      emulators = emulators.map((emulator) => {
-        const catalogEmu = catalogSystem.emulators.find((candidate) => candidate.id === emulator.id);
-        if (!catalogEmu) return emulator;
-        if (!isWindowsExePath(emulator.exe) && emulator.exe === catalogEmu.exe) return emulator;
-        // Sync catalog emulator to Linux-safe default path/args.
-        if (isWindowsExePath(emulator.exe) || (catalogEmu && emulator.exe !== catalogEmu.exe && isWindowsExePath(catalogEmu.exe) === false && isWindowsExePath(emulator.exe))) {
-          hasChanged = true;
-          return { ...emulator, name: catalogEmu.name, exe: catalogEmu.exe, args: emulator.args && !emulator.args.includes('\\') ? emulator.args : catalogEmu.args };
-        }
-        return emulator;
-      });
-      // Ensure defaultEmulator points to an existing emulator.
-      if (emulators.length && !emulators.some((e) => e.id === system.defaultEmulator)) {
-        hasChanged = true;
-        const nextDefault = catalogSystem.defaultEmulator && emulators.some((e) => e.id === catalogSystem.defaultEmulator)
-          ? catalogSystem.defaultEmulator
-          : emulators[0].id;
-        return { ...system, emulators, defaultEmulator: nextDefault };
-      }
-    }
-
-    if (!hasChanged && emulators === system.emulators) return system;
-    return { ...system, emulators };
+const mergeEmulatorsForLinux = (savedEmulators, catalogEmulators, baseDir) => {
+  const saved = Array.isArray(savedEmulators) ? savedEmulators : [];
+  const merged = catalogEmulators.map((cat) => {
+    const prev = saved.find((e) => e && e.id === cat.id);
+    if (!prev) return { ...cat };
+    // Preserve a custom exe if it exists on disk (user configured) and is not a stale windows default
+    const prevExe = typeof prev.exe === 'string' ? prev.exe : '';
+    const prevResolved = resolveMaybe(baseDir, prevExe);
+    const prevExists = prevResolved && fs.existsSync(prevResolved);
+    const prevIsCustom = prevExists && prevExe !== cat.exe;
+    // If previous exe is a windows .exe but we're on linux, prefer catalog linux exe
+    const keepExe = prevIsCustom ? prevExe : (isWindowsExe(prevExe) ? cat.exe : (prevExe || cat.exe));
+    // If the kept exe is the catalog one but user had a real existing custom path, keep custom
+    const finalExe = (prevIsCustom ? prevExe : keepExe);
+    return {
+      ...cat,
+      ...prev,
+      // force catalog identity/args/name defaults for linux (args may differ on linux)
+      id: cat.id,
+      name: cat.name,
+      args: (prevIsCustom && prev.args && !isWindowsExe(prevExe)) ? prev.args : cat.args,
+      exe: finalExe,
+    };
   });
+  // Drop emulators not in linux catalog (windows-only ones) - this is intentional per user request
+  return merged;
+};
+
+const syncCatalogSystems = (systems, catalog, baseDir) => {
+  let hasChanged = false;
+  const systemsById = new Map((Array.isArray(systems) ? systems : []).map((s) => [s.id, s]));
+  const nextSystems = catalog.map((catalogSystem) => {
+    const savedSystem = systemsById.get(catalogSystem.id);
+    if (!savedSystem) {
+      hasChanged = true;
+      return { ...catalogSystem };
+    }
+    const mergedEmus = mergeEmulatorsForLinux(savedSystem.emulators, catalogSystem.emulators, baseDir);
+    const oldEmus = Array.isArray(savedSystem.emulators) ? savedSystem.emulators : [];
+    const emusChanged = JSON.stringify(mergedEmus) !== JSON.stringify(oldEmus);
+    // also refresh metadata from catalog (extensions/gameFiles/thumbnailsRepo/defaultEmulator) but keep user prefs
+    const next = {
+      ...catalogSystem,
+      ...savedSystem,
+      // catalog-owned fields (linux-correct)
+      name: catalogSystem.name,
+      shortName: catalogSystem.shortName,
+      color: catalogSystem.color,
+      extensions: catalogSystem.extensions,
+      gameFiles: catalogSystem.gameFiles,
+      thumbnailsRepo: catalogSystem.thumbnailsRepo,
+      bios: catalogSystem.bios,
+      // user-owned preferences
+      enabled: typeof savedSystem.enabled === 'boolean' ? savedSystem.enabled : catalogSystem.enabled,
+      romDirs: Array.isArray(savedSystem.romDirs) && savedSystem.romDirs.length ? savedSystem.romDirs : catalogSystem.romDirs,
+      defaultEmulator: catalogSystem.emulators.some((e) => e.id === savedSystem.defaultEmulator)
+        ? savedSystem.defaultEmulator
+        : catalogSystem.defaultEmulator,
+      emulators: mergedEmus,
+    };
+    if (emusChanged || JSON.stringify(next) !== JSON.stringify(savedSystem)) hasChanged = true;
+    return next;
+  });
+  // Keep pc system from saved if present and not in catalog (handled by caller) but drop unknown non-catalog systems
+  // (intentional: removes windows-only leftovers)
+  const catalogIds = new Set(catalog.map((s) => s.id));
+  for (const s of (Array.isArray(systems) ? systems : [])) {
+    if (!catalogIds.has(s.id) && s.id === 'pc') {
+      // keep pc if not in catalog (caller will ensure)
+    } else if (!catalogIds.has(s.id)) {
+      hasChanged = true; // dropped
+    }
+  }
   return { systems: nextSystems, hasChanged };
 };
 
@@ -86,59 +123,26 @@ export const migrateConfig = ({
   catalogSystems,
   pcSystem,
   avatarFileNames,
+  baseDir,
 }) => {
   if (!savedConfig) return { config: defaultConfig, hasChanged: true };
 
   const mergedConfig = mergeWithDefaults(savedConfig, defaultConfig);
-  const catalogResult = withMissingCatalogEmulators(mergedConfig.systems, catalogSystems);
+  // Ensure pc system is in catalog for sync purposes
+  const catalogWithPc = catalogSystems.some((s) => s.id === pcSystem.id)
+    ? catalogSystems
+    : [...catalogSystems, pcSystem];
+  const catalogResult = syncCatalogSystems(mergedConfig.systems, catalogWithPc, baseDir || process.cwd());
   const hasStaleAvatar = isMissingBundledAvatar(mergedConfig.avatar, avatarFileNames);
-  const isPcLike = (system) =>
-    system?.id === pcSystem.id ||
-    system?.id === 'windows' ||
-    system?.native === true ||
-    (typeof system?.name === 'string' && /PC\s*\(Windows\)/i.test(system.name));
   const hasPcSystem = catalogResult.systems.some((system) => system.id === pcSystem.id);
 
-  let pcSystemNormalized = false;
-  const baseSystems = hasPcSystem ? catalogResult.systems : [...catalogResult.systems, pcSystem];
-  const normalizedSystems = [];
-  let seenPc = false;
-  for (const system of baseSystems) {
-    if (!isPcLike(system)) {
-      normalizedSystems.push(system);
-      continue;
-    }
-    // merge any legacy "windows"/PC entry into the single canonical PC system
-    if (seenPc) { pcSystemNormalized = true; continue; }
-    seenPc = true;
-    const next = {
-      ...system,
-      id: pcSystem.id,
-      native: true,
-      bios: false,
-      name: pcSystem.name,
-      shortName: pcSystem.shortName,
-      color: pcSystem.color,
-      extensions: Array.isArray(system.extensions) ? system.extensions : pcSystem.extensions,
-    };
-    if (JSON.stringify(next) !== JSON.stringify(system)) pcSystemNormalized = true;
-    normalizedSystems.push(next);
-  }
-  if (!seenPc) {
-    normalizedSystems.push(pcSystem);
-    pcSystemNormalized = true;
-  }
-
-  // Fast boot: migrate untouched legacy defaults (1800/1200) to instant boot.
-  const legacyBootDefaults = mergedConfig.bootDurationMs === 1800 && mergedConfig.preparationMinMs === 1200;
   const config = {
     ...mergedConfig,
     avatar: hasStaleAvatar
       ? pickFallbackAvatar(defaultConfig.avatar, avatarFileNames)
       : mergedConfig.avatar,
-    systems: normalizedSystems,
-    ...(legacyBootDefaults ? { bootDurationMs: 0, preparationMinMs: 0 } : {}),
+    systems: hasPcSystem ? catalogResult.systems : [...catalogResult.systems, pcSystem],
   };
 
-  return { config, hasChanged: catalogResult.hasChanged || hasStaleAvatar || !hasPcSystem || pcSystemNormalized || legacyBootDefaults };
+  return { config, hasChanged: catalogResult.hasChanged || hasStaleAvatar || !hasPcSystem };
 };
