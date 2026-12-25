@@ -13,9 +13,9 @@
 </p>
 
 <p align="center">
-  <img src="assets/installer-demo.gif" alt="Preview do instalador Nebula Station" width="820">
+  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station aberto" width="820">
   <br/>
-  <sub>Instalador do Nebula Station (Windows) — fundo reativo com pixels/mesh e glow suave ao mouse.</sub>
+  <sub>Nebula Station aberto (Windows) — navegação real na interface.</sub>
 </p>
 
 ---
@@ -40,10 +40,10 @@ Este é o **repositório único** do projeto, unificando o desenvolvimento das v
 ## Preview
 
 <p align="center">
-  <img src="assets/installer-demo.gif" alt="Demo do instalador Nebula Station" width="820">
+  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station" width="820">
 </p>
 
-> O GIF acima mostra o instalador temático (Tauri) do Nebula Station com background reativo (pixels caindo no idle + glow/pull suave ao mover o mouse).
+> O GIF acima mostra o Nebula Station aberto sendo navegado na interface (Windows).
 
 ## Requisitos
 
