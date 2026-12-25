@@ -112,13 +112,22 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         let name = entry.file_name();
         let name_s = name.to_string_lossy().to_string();
         if name_s.eq_ignore_ascii_case(".git")
-            || name_s.eq_ignore_ascii_case("node_modules")
             || name_s.eq_ignore_ascii_case("target")
             || name_s.eq_ignore_ascii_case(".installing")
             || name_s.eq_ignore_ascii_case(".installing_tmp")
             || name_s.eq_ignore_ascii_case(".nebula-install-marker")
         {
             continue;
+        }
+        if name_s.eq_ignore_ascii_case("node_modules") {
+            // Preserva node_modules nativos desempacotados (app.asar.unpacked/node_modules).
+            // Só pula node_modules de repositório/dev fora do unpacked.
+            let inside_unpacked = src
+                .components()
+                .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case("app.asar.unpacked"));
+            if !inside_unpacked {
+                continue;
+            }
         }
         let out = dst.join(&name);
         let ft = entry
