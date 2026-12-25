@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station" width="900">
+  <img src="assets/nebula-video-primeiro-trecho-original.gif" alt="Demo do Nebula Station" width="900">
   <br/>
   <sub>Nebula Station em ação (Windows) — navegação real na interface.</sub>
 </p>
