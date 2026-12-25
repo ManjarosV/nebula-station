@@ -3,22 +3,16 @@ app/
 dist/
 release-payload/
 
-# Dados locais (não publicar)
-data/electron/
-data/downloads/
-data/launcher.log
-data/library.json
-data/stats.json
-data/controllers.json
-data/cache/
-data/covers/
-data/backgrounds/
+# Dados locais / runtime (não versionar)
+data/
+!data/.gitkeep
 
+# Logs/temp
 *.log
 *.tmp
 .claude/
 
-# Staging de release (gerado por build/prepare-release.cjs) e capturas temporárias
+# Staging de release e capturas temporárias
 /release-payload/
 /1/
 

@@ -2,10 +2,13 @@
   "name": "nebula-station",
   "productName": "Nebula Station",
   "version": "0.10.24",
-  "description": "Central de jogos para PC com visual de console: detecta jogos instalados e ROMs, com boot animado e navegaÃƒÆ’Ã‚Â§ÃƒÆ’Ã‚Â£o por controle/teclado.",
+  "description": "Central de jogos para PC com visual de console: detecta jogos instalados e ROMs, com boot animado e navegação por controle/teclado. Windows + Linux.",
   "type": "module",
   "main": "src/main/index.js",
   "author": "ManjarosV",
+  "contributors": [
+    "Isplay136 (https://github.com/Isplay136)"
+  ],
   "license": "MIT",
   "engines": {
     "node": ">=20"
@@ -77,8 +80,8 @@
       {
         "provider": "github",
         "releaseType": "release",
-        "owner": "Isplay136",
-        "repo": "Nebula"
+        "owner": "ManjarosV",
+        "repo": "nebula-station"
       }
     ]
   },
