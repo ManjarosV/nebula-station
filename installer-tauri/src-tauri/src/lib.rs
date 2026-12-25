@@ -248,7 +248,7 @@ fn extract_embedded_payload_to(install_dir: &Path, app: &tauri::AppHandle) -> Re
     }
     emit(app, 35, "extract", "Extraindo payload...");
     let script = format!(
-        "$ErrorActionPreference = 'Stop'; $zip = {zip}; $dst = {dst}; if (Test-Path -LiteralPath $dst) {{ Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }}; New-Item -ItemType Directory -Force -Path $dst | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $dst -Force",
+        "$ErrorActionPreference = 'Stop'; $zip = {zip}; $dst = {dst}; if (Test-Path -LiteralPath $dst) {{ Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }}; $parent = Split-Path -Parent $dst; if (-not (Test-Path -LiteralPath $parent)) {{ New-Item -ItemType Directory -Force -Path $parent | Out-Null }}; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $dst)",
         zip = ps_quote(&temp_zip.to_string_lossy()),
         dst = ps_quote(&temp_extract.to_string_lossy())
     );
