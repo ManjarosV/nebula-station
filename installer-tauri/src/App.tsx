@@ -37,6 +37,81 @@ const PERKS = [
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
 const cx = (...v: Array<string | false | null | undefined>) => v.filter(Boolean).join(' ')
 
+function ReactiveMesh({ reduced }: { reduced: boolean }) {
+  useEffect(() => {
+    const canvas = document.getElementById('nebula-mesh') as HTMLCanvasElement | null
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    let w = 0, h = 0, dpr = 1, raf = 0
+    let mx = -9999, my = -9999, tx = -9999, ty = -9999
+    const gap = 24
+    const dots: { ox: number; oy: number }[] = []
+    const build = () => {
+      dots.length = 0
+      const cols = Math.ceil(w / gap) + 2
+      const rows = Math.ceil(h / gap) + 2
+      const offX = (w - (cols - 1) * gap) / 2
+      const offY = (h - (rows - 1) * gap) / 2
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) dots.push({ ox: offX + c * gap, oy: offY + r * gap })
+    }
+    const resize = () => {
+      const parent = canvas.parentElement
+      if (!parent) return
+      w = parent.clientWidth; h = parent.clientHeight
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr)
+      canvas.style.width = w + 'px'; canvas.style.height = h + 'px'
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      build()
+    }
+    const onMove = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); tx = e.clientX - r.left; ty = e.clientY - r.top }
+    const onLeave = () => { tx = -9999; ty = -9999 }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    window.addEventListener('pointerleave', onLeave, { passive: true })
+    window.addEventListener('resize', resize)
+    resize()
+    const render = (interactive: boolean) => {
+      ctx.clearRect(0, 0, w, h)
+      if (interactive) { mx += (tx - mx) * 0.085; my += (ty - my) * 0.085 }
+      const radius = 190
+      for (let i = 0; i < dots.length; i++) {
+        const d = dots[i]
+        const dx = d.ox - mx
+        const dy = d.oy - my
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1
+        const t = Math.max(0, 1 - dist / radius)
+        const pull = t * t * 26
+        const x = d.ox + (dx / dist) * pull
+        const y = d.oy + (dy / dist) * pull
+        const alpha = 0.05 + t * 0.78
+        const size = 1.1 + t * 2.8
+        ctx.fillStyle = `rgba(190, 168, 255, ${alpha.toFixed(3)})`
+        ctx.fillRect(x - size / 2, y - size / 2, size, size)
+        if (t > 0.08) {
+          const lineA = (t * 0.2).toFixed(3)
+          ctx.fillStyle = `rgba(139, 92, 246, ${lineA})`
+          ctx.fillRect(x - gap / 2, y - 0.25, gap, 0.5)
+          ctx.fillRect(x - 0.25, y - gap / 2, 0.5, gap)
+        }
+      }
+      if (interactive && mx > -5000) {
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, radius * 1.25)
+        g.addColorStop(0, 'rgba(139,92,246,0.16)')
+        g.addColorStop(0.45, 'rgba(124,92,255,0.06)')
+        g.addColorStop(1, 'rgba(124,92,255,0)')
+        ctx.fillStyle = g
+        ctx.fillRect(mx - radius * 1.3, my - radius * 1.3, radius * 2.6, radius * 2.6)
+      }
+    }
+    if (reduced) { render(false); return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerleave', onLeave); window.removeEventListener('resize', resize) } }
+    const loop = () => { render(true); raf = requestAnimationFrame(loop) }
+    raf = requestAnimationFrame(loop)
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerleave', onLeave); window.removeEventListener('resize', resize) }
+  }, [reduced])
+  return <canvas id="nebula-mesh" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
+}
+
 function Stars() {
   // static decorative stars (no layout cost, no motion dependency)
   const dots = useMemo(() => Array.from({ length: 42 }, (_, i) => ({
@@ -86,7 +161,9 @@ function NebulaCore({ percent, state, reduced }: { percent: number; state: Insta
           {done ? (
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#c4b5fd" strokeWidth="1.8"><path d="M5 12.5l4.5 4.5L19 7.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
           ) : (
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M12 2l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 16.9 6.2 20l1.1-6.6L2.6 8.8l6.5-.9L12 2z" fill="url(#ring)" fillOpacity="0.95" /><circle cx="12" cy="12" r="2.3" fill="#0b0b12" /></svg>
+            <div className="core-orb" aria-hidden="true">
+              <span className="core-orb-inner" />
+            </div>
           )}
         </div>
         <div className="text-[34px] font-semibold tracking-tight text-white">{Math.round(p)}<span className="text-violet-200/70">%</span></div>
@@ -217,6 +294,7 @@ export default function App() {
         <div className="absolute -bottom-24 -right-24 h-[380px] w-[380px] rounded-full bg-fuchsia-500/15 blur-3xl" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.6)_100%)]" />
         <div className="absolute inset-0 opacity-[0.035]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px)', backgroundSize: '64px 64px' }} />
+        <ReactiveMesh reduced={reduced} />
       </div>
       <Stars />
 
