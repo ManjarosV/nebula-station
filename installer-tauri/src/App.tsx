@@ -442,10 +442,15 @@ export default function App() {
               <p className="text-[11px] text-white/40">Instalador para Windows • v{APP.version}</p>
             </div>
           </div>
-          <div className="hidden sm:flex items-center gap-2 text-[11px] text-white/35">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400/80 shadow-[0_0_8px_rgba(74,222,128,.8)]" />
-            Windows 10/11 x64
-          </div>
+          <a href="https://github.com/ManjarosV" target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-2 rounded-full border border-violet-300/15 bg-white/[0.03] px-3 py-1.5 text-[11px] text-white/55 hover:text-violet-100 hover:border-violet-300/35 hover:bg-violet-400/[0.08] transition" title="github.com/ManjarosV">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" style={{imageRendering:'pixelated'}} shapeRendering="crispEdges">
+              <path d="M5 1h6v1h2v1h1v2h1v6h-1v2h-1v1h-2v1h-1v-2h1v-1h1v-1h1V6h-1V4h-1V3H6v1H5v2H4v5h1v1h1v1h1v2H6v-1H4v-1H3v-2H2V5h1V3h1V2h1V1z"/>
+              <path d="M6 11h1v1h2v-1h1v2H9v1H7v-1H6v-2z"/>
+              <rect x="5" y="5" width="1" height="1"/><rect x="10" y="5" width="1" height="1"/>
+              <rect x="6" y="7" width="4" height="1"/>
+            </svg>
+            <span style={{fontFamily:'ui-monospace, Consolas, monospace', letterSpacing:'0.12em', fontWeight:700}}>ManjarosV</span>
+          </a>
         </header>
 
         {/* main */}
