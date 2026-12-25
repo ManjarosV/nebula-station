@@ -44,17 +44,20 @@ function ReactiveMesh({ reduced }: { reduced: boolean }) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     let w = 0, h = 0, dpr = 1, raf = 0
-    let mx = window.innerWidth * 0.35
+    let mx = window.innerWidth * 0.45
     let my = window.innerHeight * 0.45
     let tx = mx
     let ty = my
     let hasPointer = false
     let lastMove = -99999
-    let activity = 0 // 0..1 fades in on move, fades out when idle
+    let activity = 0
     let t0 = performance.now()
-    const gap = 34
-    type Dot = { ox: number; oy: number; ph: number; speed: number; len: number }
+    const gap = 28
+    type Dot = { ox: number; oy: number; ph: number; speed: number; size: number; tw: number }
+    type Spark = { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number }
     const dots: Dot[] = []
+    const sparks: Spark[] = []
+    let lastSpark = 0
     const build = () => {
       dots.length = 0
       const cols = Math.ceil(w / gap) + 4
@@ -62,89 +65,128 @@ function ReactiveMesh({ reduced }: { reduced: boolean }) {
       const offX = (w - (cols - 1) * gap) / 2
       const offY = (h - (rows - 1) * gap) / 2
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const seed = (r * 17 + c * 31) % 100
-        dots.push({ ox: offX + c * gap, oy: offY + r * gap, ph: (r * 7 + c * 13) * 0.45, speed: 18 + (seed % 22), len: 0.6 + (seed % 40) / 100 })
+        const seed = Math.abs((r * 73856093) ^ (c * 19349663)) % 1000
+        dots.push({
+          ox: offX + c * gap + ((seed % 9) - 4),
+          oy: offY + r * gap + (((seed / 9) | 0) % 9 - 4),
+          ph: (seed % 628) / 100,
+          speed: 22 + (seed % 38),
+          size: 1.6 + (seed % 22) / 10,
+          tw: 0.6 + (seed % 40) / 100,
+        })
       }
+    }
+    const spawnSparks = (now: number) => {
+      if (!hasPointer || (now - lastMove) > 140) return
+      if (now - lastSpark < 28) return
+      lastSpark = now
+      const count = 2 + ((Math.random() * 2) | 0)
+      for (let i = 0; i < count; i++) {
+        const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.2
+        const spd = 18 + Math.random() * 28
+        sparks.push({
+          x: mx + (Math.random() - 0.5) * 18,
+          y: my + (Math.random() - 0.5) * 10,
+          vx: Math.cos(ang) * spd * 0.25,
+          vy: Math.sin(ang) * spd,
+          life: 1,
+          max: 0.55 + Math.random() * 0.45,
+          size: 1.2 + Math.random() * 1.8,
+        })
+      }
+      if (sparks.length > 90) sparks.splice(0, sparks.length - 90)
     }
     const draw = (now: number) => {
       ctx.clearRect(0, 0, w, h)
       const time = (now - t0) * 0.001
-      const moving = !reduced && hasPointer && (now - lastMove) < 850
-      // smooth activity fade (glow/pixels appear on move, fade out when stopped)
+      const moving = hasPointer && (now - lastMove) < 900
       const targetAct = moving ? 1 : 0
-      activity += (targetAct - activity) * (moving ? 0.14 : 0.035)
+      activity += (targetAct - activity) * (moving ? 0.18 : 0.045)
       if (activity < 0.01) activity = 0
       if (activity > 0.99) activity = 1
-
-      // cursor position follows mouse
-      if (hasPointer) {
-        mx += (tx - mx) * 0.16
-        my += (ty - my) * 0.16
-      }
+      if (hasPointer) { mx += (tx - mx) * 0.2; my += (ty - my) * 0.2 }
       const radius = 260
+      spawnSparks(now)
 
-      // IDLE LAYER: pixels falling vertically with fade appearing/disappearing
+      // IDLE: pixel particles falling vertically with fade in/out (always visible)
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i]
-        if (reduced) {
-          // static subtle dots (accessible)
-          ctx.fillStyle = 'rgba(150, 130, 225, 0.12)'
-          ctx.fillRect(d.ox - 1.5, d.oy - 1.5, 3, 3)
-        } else {
-          const fall = (d.oy + time * d.speed * 2.4 + d.ph * 40) % (h + gap * 2) - gap
-          const fade = Math.sin(time * 0.9 + d.ph) * 0.5 + 0.5 // 0..1 appear/disappear
-          // fade out falling pixels where the mouse glow is active
-          const dxm = d.ox - mx
-          const dym = fall - my
-          const dm = Math.sqrt(dxm * dxm + dym * dym) || 1
-          const near = Math.max(0, 1 - dm / (radius * 0.9))
-          const idleAlpha = (0.04 + fade * 0.30) * d.len * (1 - near * activity * 0.95)
-          if (idleAlpha > 0.008) {
-            ctx.fillStyle = `rgba(175, 150, 235, ${idleAlpha.toFixed(3)})`
-            ctx.fillRect(d.ox - 1.5, fall - 1.5, 3, 3)
-            // faint trail
-            ctx.fillStyle = `rgba(140, 110, 220, ${(idleAlpha * 0.35).toFixed(3)})`
-            ctx.fillRect(d.ox - 1, fall - 10, 2, 8)
+        const fall = ((d.oy + time * d.speed * 2.8 + d.ph * 70) % (h + gap * 2)) - gap
+        const pulse = Math.sin(time * (0.9 + (d.tw - 0.6) * 0.35) + d.ph)
+        const fade = pulse * 0.5 + 0.5
+        const gate = Math.max(0, Math.sin(time * 0.55 + d.ph * 1.7))
+        const vis = fade * (0.25 + gate * 0.75)
+        const dxm = d.ox - mx
+        const dym = fall - my
+        const dm = Math.sqrt(dxm * dxm + dym * dym) || 1
+        const near = Math.max(0, 1 - dm / (radius * 0.95))
+        const baseA = 0.10 + vis * 0.55
+        const a = baseA * (1 - near * activity * 0.9)
+        if (a > 0.012) {
+          const s = d.size + vis * 1.6
+          ctx.fillStyle = `rgba(196, 170, 255, ${a.toFixed(3)})`
+          ctx.fillRect(d.ox - s / 2, fall - s / 2, s, s)
+          const ta = a * 0.35
+          ctx.fillStyle = `rgba(140, 105, 235, ${ta.toFixed(3)})`
+          ctx.fillRect(d.ox - Math.max(1, s * 0.25), fall - 10 - vis * 6, Math.max(1.2, s * 0.5), 8 + vis * 6)
+          // twinkle sparkle ocasional
+          const twk = Math.sin(time * 3.2 + d.ph * 4.3)
+          if (twk > 0.965 && vis > 0.45) {
+            const sa = Math.min(0.9, a + 0.35)
+            ctx.fillStyle = `rgba(245, 235, 255, ${sa.toFixed(3)})`
+            ctx.fillRect(d.ox - 1.2, fall - 1.2, 2.4, 2.4)
           }
         }
       }
 
-      // ACTIVE LAYER: glow + mesh pixels ONLY near mouse, ONLY when moving (fades with activity)
-      if (activity > 0 && hasPointer && !reduced) {
-        // soft glow at mouse position
-        const g = ctx.createRadialGradient(mx, my, 0, mx, my, radius * 1.4)
-        g.addColorStop(0, `rgba(150, 110, 255, ${0.28 * activity})`)
-        g.addColorStop(0.35, `rgba(124, 80, 255, ${0.13 * activity})`)
-        g.addColorStop(1, 'rgba(124, 80, 255, 0)')
+      // ACTIVE: glow + bright pixels around mouse position (only while moving)
+      if (activity > 0.005 && hasPointer) {
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, radius * 1.35)
+        g.addColorStop(0, `rgba(165, 120, 255, ${0.30 * activity})`)
+        g.addColorStop(0.35, `rgba(125, 85, 255, ${0.14 * activity})`)
+        g.addColorStop(1, 'rgba(120, 80, 255, 0)')
         ctx.fillStyle = g
         ctx.fillRect(0, 0, w, h)
 
+        // anel suave de energia
+        const ringR = 38 + Math.sin(time * 2.2) * 3
+        ctx.beginPath()
+        ctx.arc(mx, my, ringR, 0, Math.PI * 2)
+        ctx.strokeStyle = `rgba(200, 175, 255, ${0.10 * activity})`
+        ctx.lineWidth = 1
+        ctx.stroke()
+
         for (let i = 0; i < dots.length; i++) {
           const d = dots[i]
+          const driftY = ((d.oy + time * d.speed * 1.4 + d.ph * 40) % (h + gap * 2)) - gap
           const dx = d.ox - mx
-          const dy = d.oy - my
+          const dy = driftY - my
           const dist = Math.sqrt(dx * dx + dy * dy) || 1
           const t = Math.max(0, 1 - dist / radius)
           if (t <= 0.03) continue
-          const pull = t * t * 30
-          const px = d.ox + (dx / dist) * pull
-          const py = d.oy + (dy / dist) * pull
-          const alpha = (0.08 + t * 0.85) * activity
-          const size = 2.2 + t * 5.0
-          // glow pixel
-          ctx.fillStyle = `rgba(139, 92, 246, ${(alpha * 0.25).toFixed(3)})`
-          ctx.fillRect(px - size, py - size, size * 2, size * 2)
-          ctx.fillStyle = `rgba(225, 205, 255, ${alpha.toFixed(3)})`
+          // suave: puxa levemente pra cima perto do cursor (sem distorcao radial)
+          const lift = t * t * 12 * activity
+          const px = d.ox
+          const py = driftY - lift
+          const alpha = (0.14 + t * 0.75) * activity
+          const size = 1.5 + t * 1.8
+          ctx.fillStyle = `rgba(240, 228, 255, ${alpha.toFixed(3)})`
           ctx.fillRect(px - size / 2, py - size / 2, size, size)
-          // mesh lines revealed only around cursor
-          const hA = (t * 0.45 * activity).toFixed(3)
-          if (t > 0.06) {
-            ctx.strokeStyle = `rgba(185, 155, 255, ${hA})`
-            ctx.lineWidth = 0.7 + t * 1.0
-            ctx.beginPath(); ctx.moveTo(px - gap * 0.7, py); ctx.lineTo(px + gap * 0.7, py); ctx.stroke()
-            ctx.beginPath(); ctx.moveTo(px, py - gap * 0.7); ctx.lineTo(px, py + gap * 0.7); ctx.stroke()
-          }
         }
+      }
+
+      // Rastro: quadradinhos subindo e sumindo (puxa pra cima)
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i]
+        sp.x += sp.vx * 0.016
+        sp.y += sp.vy * 0.016
+        sp.vy *= 0.985
+        sp.life -= 0.016 / sp.max
+        if (sp.life <= 0 || sp.y < -20) { sparks.splice(i, 1); continue }
+        const a = Math.max(0, sp.life) * 0.55 * (0.35 + activity * 0.65)
+        const sz = sp.size * (0.7 + sp.life * 0.5)
+        ctx.fillStyle = `rgba(225, 205, 255, ${a.toFixed(3)})`
+        ctx.fillRect(sp.x - sz / 2, sp.y - sz / 2, sz, sz)
       }
 
       raf = requestAnimationFrame(draw)
@@ -164,32 +206,51 @@ function ReactiveMesh({ reduced }: { reduced: boolean }) {
     const onMove = (e: PointerEvent) => { tx = e.clientX; ty = e.clientY; hasPointer = true; lastMove = performance.now() }
     const onLeave = () => { hasPointer = false }
     window.addEventListener('pointermove', onMove, { passive: true })
+    window.addEventListener('mousemove', onMove as any, { passive: true })
     window.addEventListener('pointerleave', onLeave, { passive: true })
+    window.addEventListener('blur', onLeave)
     window.addEventListener('resize', resize)
     resize()
     setTimeout(resize, 80)
     setTimeout(resize, 300)
     raf = requestAnimationFrame(draw)
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerleave', onLeave); window.removeEventListener('resize', resize) }
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('mousemove', onMove as any)
+      window.removeEventListener('pointerleave', onLeave)
+      window.removeEventListener('blur', onLeave)
+      window.removeEventListener('resize', resize)
+    }
   }, [reduced])
   return <canvas id="nebula-mesh" className="absolute inset-0 h-full w-full" aria-hidden="true" style={{ zIndex: 5, pointerEvents: 'none' }} />
 }
 
 function Stars() {
-  // static decorative stars (no layout cost, no motion dependency)
-  const dots = useMemo(() => Array.from({ length: 42 }, (_, i) => ({
+  const [p, setP] = useState({ x: 0, y: 0 })
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const nx = (e.clientX / window.innerWidth - 0.5) * 2
+      const ny = (e.clientY / window.innerHeight - 0.5) * 2
+      setP({ x: nx, y: ny })
+    }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    return () => window.removeEventListener('pointermove', onMove)
+  }, [])
+  const dots = useMemo(() => Array.from({ length: 90 }, (_, i) => ({
     id: i,
     left: `${(i * 37) % 100}%`,
     top: `${(i * 53) % 100}%`,
-    size: 1 + (i % 3),
-    delay: (i % 7) * 0.6,
-    dur: 3 + (i % 5),
-    alpha: 0.15 + (i % 4) * 0.12,
+    size: i % 9 === 0 ? 2.4 : i % 4 === 0 ? 1.6 : 1.1,
+    delay: (i % 10) * 0.35,
+    dur: 3.5 + (i % 7) * 0.65,
+    a: 0.15 + (i % 4) * 0.12,
+    depth: 0.3 + (i % 5) * 0.18,
   })), [])
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       {dots.map((d) => (
-        <span key={d.id} className="star" style={{ left: d.left, top: d.top, width: d.size, height: d.size, animationDelay: `${d.delay}s`, animationDuration: `${d.dur}s`, opacity: d.alpha }} />
+        <span key={d.id} className="star" style={{ left: d.left, top: d.top, width: d.size, height: d.size, animationDelay: `${d.delay}s`, animationDuration: `${d.dur}s`, opacity: d.a, transform: `translate(${(-p.x * d.depth * 6).toFixed(2)}px, ${(-p.y * d.depth * 6).toFixed(2)}px)` }} />
       ))}
     </div>
   )
