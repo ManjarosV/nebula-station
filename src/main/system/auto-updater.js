@@ -1,7 +1,7 @@
 ﻿import { app, ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { openExternal } from '../../platform/index.js';
+import { isWindows, openExternal } from '../../platform/index.js';
 
 const RELEASE_URL = 'https://github.com/ManjarosV/nebula-station/releases/latest';
 
@@ -100,6 +100,10 @@ const registerIpc = (send) => {
 
   ipcMain.handle('update:check', async () => {
     if (!app.isPackaged) return { ...state, status: 'dev' };
+    if (!isWindows) {
+      emit(send, { status: 'not-available', message: 'No Linux, atualize pelo pacote/release.', releaseUrl: RELEASE_URL });
+      return { ...state };
+    }
     try {
       const autoUpdater = await getUpdater();
       if (!autoUpdater || typeof autoUpdater.checkForUpdates !== 'function') return { ...state };
