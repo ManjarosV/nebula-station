@@ -104,6 +104,23 @@ fn now_ms() -> u128 {
         .unwrap_or(0)
 }
 
+
+fn close_running_in_dir(dir: &Path) {
+    let dir_s = dir.to_string_lossy().to_string();
+    if dir_s.trim().is_empty() { return; }
+    // Kill processes whose executable lives under install_dir (prevents os error 32 on overwrite).
+    // Scoped to target dir only; does not touch the installer process.
+    let script = format!(
+        "$d={}; Get-Process | Where-Object {{ $_.Path -and ($_.Path.StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) }} | ForEach-Object {{ try {{ $_.CloseMainWindow() | Out-Null }} catch {{}}; try {{ Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }} catch {{}} }}",
+        ps_quote(&dir_s)
+    );
+    let mut cmd = Command::new("powershell.exe");
+    cmd.arg("-NoProfile").arg("-ExecutionPolicy").arg("Bypass").arg("-Command").arg(&script);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let _ = cmd.status();
+}
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     ensure_dir(dst)?;
     for entry in std::fs::read_dir(src).map_err(|e| format!("falha ao ler {}: {e}", src.display()))? {
@@ -608,6 +625,11 @@ async fn install_nebula(app: tauri::AppHandle, options: Option<InstallOptions>) 
     let _ = std::fs::remove_file(install_dir.join(".installing"));
     let _ = std::fs::remove_file(install_dir.join(".installing_tmp"));
     let _ = std::fs::remove_file(install_dir.join(".nebula-install-marker"));
+
+    // close running app instances that lock files in target dir (fix os error 32 on overwrite)
+    emit(&app, 3, "prepare", "Fechando instancias em execucao...");
+    close_running_in_dir(&install_dir);
+    std::thread::sleep(std::time::Duration::from_millis(600));
 
     // 1) Prefer embedded payload bundled inside this installer exe.
     let embedded_used = extract_embedded_payload_to(&install_dir, &app)?;
