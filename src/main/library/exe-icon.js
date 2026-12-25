@@ -1,5 +1,7 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { isWindows } from '../../platform/index.js';
 
 const DOS_SIGNATURE = 0x5a4d;
 const PE_SIGNATURE = 0x4550;
@@ -150,10 +152,66 @@ const readSystemFileIcon = async (exePath, readFileIcon) => {
   return { extension: '.png', data: image.toPNG(), size: image.getSize().width };
 };
 
-export const saveExeIcon = async ({ exePath, iconDir, iconId, readFileIcon }) => {
+const LINUX_ICON_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.ico', '.xpm'];
+const LINUX_ICON_DIRS = [
+  path.join(os.homedir(), '.local', 'share', 'icons'),
+  path.join(os.homedir(), '.icons'),
+  '/usr/share/icons/hicolor',
+  '/usr/share/pixmaps',
+  '/usr/share/icons',
+  '/var/lib/flatpak/exports/share/icons/hicolor',
+  path.join(os.homedir(), '.local', 'share', 'flatpak', 'exports', 'share', 'icons', 'hicolor'),
+];
+
+const resolveLinuxIconPath = (iconHint) => {
+  const raw = String(iconHint || '').trim();
+  if (!raw) return null;
+  if (path.isAbsolute(raw)) {
+    if (fs.existsSync(raw)) return raw;
+    // sometimes theme name given as absolute without ext
+    for (const ext of LINUX_ICON_EXTS) {
+      if (fs.existsSync(raw + ext)) return raw + ext;
+    }
+    return null;
+  }
+  // theme/icon name: search common locations (prefer png)
+  const name = raw.replace(/\.(png|svg|xpm|ico|jpg|jpeg|webp)$/i, '');
+  const candidates = [];
+  for (const dir of LINUX_ICON_DIRS) {
+    for (const ext of LINUX_ICON_EXTS) candidates.push(path.join(dir, name + ext));
+    // hicolor size buckets
+    for (const size of ['512x512', '256x256', '128x128', '64x64', '48x48', 'scalable']) {
+      for (const ext of ['.png', '.xpm']) {
+        candidates.push(path.join(dir, size, 'apps', name + ext));
+        candidates.push(path.join(dir, 'apps', size, name + ext));
+      }
+    }
+  }
+  // pixmaps direct
+  for (const ext of LINUX_ICON_EXTS) candidates.push(path.join('/usr/share/pixmaps', name + ext));
+  for (const c of candidates) {
+    try { if (fs.existsSync(c)) return c; } catch { /* ignore */ }
+  }
+  return null;
+};
+
+export const saveExeIcon = async ({ exePath, iconDir, iconId, readFileIcon, iconHint }) => {
   fs.mkdirSync(iconDir, { recursive: true });
-  for (const extension of ['.png', '.ico']) {
+  for (const extension of ['.png', '.ico', '.jpg', '.jpeg', '.webp', '.xpm']) {
     fs.rmSync(path.join(iconDir, iconId + extension), { force: true });
+  }
+  // Linux/non-PE: resolve icon hint/path (theme name or absolute image) then copy.
+  if (!isWindows) {
+    try {
+      const resolved = resolveLinuxIconPath(iconHint) || resolveLinuxIconPath(exePath);
+      if (resolved) {
+        const ext = path.extname(resolved).toLowerCase() || '.png';
+        const file = path.join(iconDir, iconId + ext);
+        fs.copyFileSync(resolved, file);
+        return { file, size: 0 };
+      }
+    } catch { /* ignore */ }
+    return null;
   }
   const icon = extractIconFromFile(exePath) ?? (await readSystemFileIcon(exePath, readFileIcon));
   if (!icon) return null;

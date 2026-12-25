@@ -1,4 +1,4 @@
-const WINDOWS_EMULATOR = { id: 'windows', name: 'Windows' };
+const WINDOWS_EMULATOR = { id: 'windows', name: 'Linux' };
 
 export const buildGamesById = (games) => new Map(games.map((game) => [game.id, game]));
 

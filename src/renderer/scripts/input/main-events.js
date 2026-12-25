@@ -84,14 +84,14 @@ export const bindMainEvents = (handleButton) => {
     updateState({ consoleMode: true });
     showToast(
       'Modo console ativado',
-      'Para voltar ao Windows, abra o centro de controle e desligue o console.',
+      'Para voltar ao desktop do Linux, abra o centro de controle e desligue o console.',
       { kind: 'info' },
     );
   });
   listenToMain('console:closeBlocked', () => {
     showToast(
       'Modo console',
-      'Use “Desligar console” no botão de energia para retornar ao Windows.',
+      'Use “Desligar console” no botão de energia para retornar ao desktop do Linux.',
       { kind: 'info' },
     );
   });

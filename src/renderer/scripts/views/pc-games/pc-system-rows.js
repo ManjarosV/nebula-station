@@ -10,7 +10,7 @@ const openPcGameSettingsMenu = async (game) => {
     sub: game.path,
     items: [
       { label: 'Renomear', icon: ICONS.gear, value: 'rename' },
-      { label: 'Trocar executável', icon: ICONS.folder, value: 'exe' },
+      { label: 'Trocar arquivo do jogo', icon: ICONS.folder, value: 'exe' },
       { label: 'Thumbnails', icon: ICONS.image, right: '›', value: 'thumbs' },
       { label: 'Remover do launcher', icon: ICONS.trash, value: 'remove' },
     ],
@@ -35,7 +35,7 @@ export const buildPcSystemRows = (system, colorRow) => {
     {
       type: 'info',
       label: 'Jogos de PC',
-      desc: 'Executáveis do Windows adicionados pelo botão + (no topo do launcher). O launcher acompanha o jogo até o último processo da pasta dele fechar.',
+      desc: 'Jogos de PC adicionados pelo botão + (no topo do launcher). O launcher acompanha o jogo até o último processo da pasta dele fechar.',
     },
     colorRow,
     { type: 'section', label: `Jogos (${games.length})` },

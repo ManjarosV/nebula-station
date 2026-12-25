@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT_DIR = path.join(__dirname, '..');
-const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
 const PRODUCT_NAME = (pkg.build && pkg.build.productName) || pkg.productName || 'Nebula Station';
 const RCEDIT_PATH = path.join(ROOT_DIR, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe');
 const ICON_CANDIDATES = [

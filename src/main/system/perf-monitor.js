@@ -7,6 +7,7 @@ import {
   PERF_TOP_PROCESS_COUNT,
 } from '../constants/system.js';
 import { groupProcessesByName, readTaskList } from './task-list.js';
+import { isWindows as IS_WINDOWS } from '../../platform/index.js';
 
 const PERCENT_MAX = 100;
 
@@ -57,22 +58,31 @@ const handleCounterLine = (line) => {
 };
 
 const startCounterProcess = () => {
-  counterProcess = spawn(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-EncodedCommand',
-      Buffer.from(PERF_COUNTER_SCRIPT, 'utf16le').toString('base64'),
-    ],
-    { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
-  );
+  if (!IS_WINDOWS) return; // no PowerShell/GPU perf counters on Linux (avoid ENOENT crash)
+  try {
+    counterProcess = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        Buffer.from(PERF_COUNTER_SCRIPT, 'utf16le').toString('base64'),
+      ],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+  } catch {
+    counterProcess = null;
+    return;
+  }
   let pendingOutput = '';
-  counterProcess.stdout.on('data', (chunk) => {
+  counterProcess.stdout?.on('data', (chunk) => {
     pendingOutput += chunk.toString();
     const lines = pendingOutput.split('\n');
     pendingOutput = lines.pop();
     for (const line of lines) handleCounterLine(line.trim());
+  });
+  counterProcess.on('error', () => {
+    counterProcess = null;
   });
   counterProcess.on('exit', () => {
     counterProcess = null;

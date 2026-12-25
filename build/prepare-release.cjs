@@ -27,14 +27,14 @@ const CLEAN_DATA_DIRS = ['cache', 'covers', 'backgrounds'];
 
 const writeNotes = () => {
   const notes = [
-    'PS5 Interface — pacote pronto para instalar',
+    'Nebula Station — pacote pronto para instalar',
     '',
-    '- O instalador coloca tudo em %LOCALAPPDATA%\\Programs\\PS5 Interface (pasta gravável).',
-    '- launcher.portable fica ao lado do PS5Interface.exe: o app usa a pasta data/ ao lado dele.',
+    '- Windows: o instalador coloca tudo em %LOCALAPPDATA%\\Programs\\Nebula Station (pasta gravável).',
+    '- Linux: use o AppImage/deb/pacote gerado ou rode pelo source (npm install && npm start).',
+    '- launcher.portable fica ao lado do executável: o app usa a pasta data/ ao lado dele.',
     '- O pacote vem ZERADO: nenhum jogo, capa, wallpaper, favorito ou conta vem incluído.',
-    '- Use "Adicionar jogo" ou configure a pasta de atalhos em Configuracoes > Biblioteca.',
-    '- Jogos da Steam tambem podem ser detectados automaticamente (opcao ligada por padrao).',
-    '- O shell extrai o icone do .exe e busca o wallpaper quando voce adiciona cada jogo.',
+    '- Use "Adicionar jogo" ou configure as pastas em Configuracoes > Biblioteca.',
+    '- Jogos da Steam podem ser detectados automaticamente (opcao ligada por padrao).',
     '- No primeiro boot, o config.json e criado com o nome do usuario deste PC.',
     '',
   ];

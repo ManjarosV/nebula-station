@@ -10,7 +10,7 @@ export const openControlCenter = async () => {
   const choice = await openMenu({
     className: 'control-center',
     title: 'Centro de Controle',
-    sub: isConsole ? 'Modo console · o Windows fica em segundo plano' : 'Atalhos rápidos do sistema',
+    sub: isConsole ? 'Modo console · o desktop fica em segundo plano' : 'Atalhos rápidos do sistema',
     items: [
       { label: 'Início', icon: ICONS.gamepad, value: 'home' },
       { label: 'Mídia', icon: ICONS.play, value: 'media' },

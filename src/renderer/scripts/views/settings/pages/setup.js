@@ -94,7 +94,7 @@ const installEmulator = async (context, emulator, { confirm = true } = {}) => {
   if (!emulator.downloadable) {
     showToast(
       'Sem download automático',
-      `${emulator.name}: escolha o executável em Sistemas e emuladores.`,
+      `${emulator.name}: escolha o arquivo/executável em Sistemas e emuladores.`,
       { kind: 'info' },
     );
     return false;
@@ -153,7 +153,7 @@ const syncFolders = async (context) => {
   const foundText = found.length
     ? ` · ${found.length} encontrados (${found.map((item) => item.name).join(', ')})`
     : '';
-  const missingText = missing.length ? ` · ${missing.length} sem executável` : '';
+  const missingText = missing.length ? ` · ${missing.length} sem arquivo definido` : '';
   showToast(
     'Pastas sincronizadas',
     `${report.length - missing.length} instalados${foundText}${missingText}`,
@@ -312,7 +312,7 @@ export const buildSetupRows = (context) => {
       style: 'action',
       icon: ICONS.refresh,
       label: 'Sincronizar pastas dos emuladores',
-      desc: 'Baixou ou atualizou um emulador por fora? Extraia na pasta dele em cores\\… e sincronize: o PS5 Emu Shell acha o executável e lê a versão.',
+      desc: 'Baixou ou atualizou um emulador por fora? Extraia na pasta dele em cores/... e sincronize: o PS5 Emu Shell acha o arquivo executável e lê a versão.',
       run: () => syncFolders(context),
     },
     ...status.emulators.map((emulator) => buildEmulatorRow(context, emulator)),
@@ -337,7 +337,7 @@ export const buildSetupRows = (context) => {
     {
       type: 'info',
       label: 'Baixe a última versão ou use o seu emulador',
-      desc: 'Cada sistema pode baixar o emulador oficial (sempre a versão mais recente) ou apontar para um executável que você já tem. Depois dá para trocar em Sistemas e emuladores.',
+      desc: 'Cada sistema pode baixar o emulador oficial (sempre a versão mais recente) ou apontar para um arquivo executável que você já tem. Depois dá para trocar em Sistemas e emuladores.',
     },
     ...(status.catalog || []).map((item) => buildCatalogRow(context, item)),
   ];

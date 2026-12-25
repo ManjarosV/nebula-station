@@ -170,7 +170,7 @@ const showSessionToast = (gameState, game) => {
   } else if (gameState.code && gameState.duration < CRASH_WINDOW_MS) {
     showToast(
       'O emulador fechou inesperadamente',
-      `Código ${gameState.code}. Verifique BIOS, executável e argumentos em Configurações.`,
+      `Código ${gameState.code}. Verifique BIOS, arquivo do jogo/emulador e argumentos em Configurações.`,
       { kind: 'crash', ms: 7000, image },
     );
   } else if (gameState.duration > LONG_SESSION_MS) {

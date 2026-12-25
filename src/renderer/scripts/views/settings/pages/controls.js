@@ -245,7 +245,7 @@ export const buildControlsRows = (context) => {
       label: 'DualShock 4 e DualSense (PS4 e PS5)',
       desc: describeSource(
         pads.sources.hid,
-        'Nativo, por USB ou Bluetooth, sem Steam nem DS4Windows. Os atalhos de fechar/voltar ao launcher também funcionam durante o jogo.',
+        'Nativo no Linux, por USB ou Bluetooth (sem Steam Input). Os atalhos de fechar/voltar ao launcher também funcionam durante o jogo.',
       ),
       right: pads.sources.hid.available ? 'Ativo' : 'Indisponível',
     },

@@ -1,4 +1,7 @@
-import koffi from 'koffi';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { isWindows as IS_WINDOWS } from '../../platform/index.js';
 import {
   MAX_ENUMERATED_PROCESSES,
   PROCESS_PATH_BUFFER_LENGTH,
@@ -8,6 +11,7 @@ import {
 
 const UINT32_BYTES = 4;
 let processFunctions = null;
+const require = createRequire(import.meta.url);
 
 const bindEnumProcesses = (psapi, kernel32) => {
   try {
@@ -25,7 +29,7 @@ const bindEnumProcesses = (psapi, kernel32) => {
   }
 };
 
-const loadPsapi = (kernel32) => {
+const loadPsapi = (koffi, kernel32) => {
   try {
     return koffi.load('psapi.dll');
   } catch {
@@ -35,10 +39,12 @@ const loadPsapi = (kernel32) => {
 
 const bindProcessFunctions = () => {
   if (processFunctions) return processFunctions;
+  if (!IS_WINDOWS) return null;
+  const koffi = require('koffi');
   const kernel32 = koffi.load('kernel32.dll');
   const processHandle = koffi.pointer('PD_PROCESS_HANDLE', koffi.opaque());
   processFunctions = {
-    enumProcesses: bindEnumProcesses(loadPsapi(kernel32), kernel32),
+    enumProcesses: bindEnumProcesses(loadPsapi(koffi, kernel32), kernel32),
     openProcess: kernel32.func('__stdcall', 'OpenProcess', processHandle, [
       'uint32',
       'bool',
@@ -75,9 +81,32 @@ const readProcessImagePath = (functions, processId) => {
   return imagePath;
 };
 
+const readLinuxExe = (pid) => {
+  try {
+    return fs.readlinkSync(`/proc/${pid}/exe`);
+  } catch {
+    return null;
+  }
+};
+
+const listRunningProcessesLinux = () => {
+  try {
+    return fs
+      .readdirSync('/proc', { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name))
+      .map((entry) => ({ pid: Number(entry.name), exe: readLinuxExe(entry.name) }))
+      .filter((processInfo) => processInfo.exe);
+  } catch (error) {
+    console.error('Failed to list processes', error);
+    return [];
+  }
+};
+
 export const listRunningProcesses = () => {
+  if (!IS_WINDOWS) return listRunningProcessesLinux();
   try {
     const functions = bindProcessFunctions();
+    if (!functions) return [];
     return listProcessIds(functions)
       .map((processId) => ({ pid: processId, exe: readProcessImagePath(functions, processId) }))
       .filter((processInfo) => processInfo.exe);
@@ -87,13 +116,23 @@ export const listRunningProcesses = () => {
   }
 };
 
-export const isPathInsideFolder = (filePath, folder) =>
-  filePath.toLowerCase().startsWith(`${folder.replace(/[\\/]+$/, '').toLowerCase()}\\`);
+export const isPathInsideFolder = (filePath, folder) => {
+  const normalizedFile = path.resolve(filePath);
+  const normalizedFolder = path.resolve(folder).replace(/[\\/]+$/, '');
+  const prefix = normalizedFolder + path.sep;
+  if (IS_WINDOWS) {
+    const fileLower = normalizedFile.toLowerCase();
+    const folderLower = normalizedFolder.toLowerCase();
+    return fileLower.startsWith(folderLower + path.sep) || fileLower === folderLower;
+  }
+  return normalizedFile.startsWith(prefix) || normalizedFile === normalizedFolder;
+};
 
 export const listProcessesInFolder = (folder) =>
   listRunningProcesses().filter((processInfo) => isPathInsideFolder(processInfo.exe, folder));
 
 export const trimProcessWorkingSets = (processIds, minimumProcessId) => {
+  if (!IS_WINDOWS) return 0;
   let functions;
   try {
     functions = bindProcessFunctions();

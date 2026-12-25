@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isWindows } from '../../platform/index.js';
 import { DATA_FILES } from '../constants/app.js';
 import { MAX_ROM_SCAN_DEPTH, TITLE_LOCALE } from '../constants/library.js';
 import { resolveDataPath } from '../core/app-paths.js';
@@ -72,7 +73,7 @@ const getSystemAliases = (system) => {
 };
 
 const listExistingFixedDrives = () => {
-  if (process.platform !== 'win32') return [];
+  if (!isWindows) return [];
   const drives = [];
   for (let code = 67; code <= 90; code += 1) {
     // C..Z

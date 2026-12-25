@@ -19,14 +19,14 @@ export const PLAYTIME_CHECKPOINT_MS = 60000;
 
 export const PC_GAME_WATCH_MS = 3000;
 export const PC_GAME_EMPTY_POLLS_TO_FINISH = 2;
-export const PC_GAME_GENERIC_NAMES = /^(launcher|game|application|setup|windows)$/i;
+export const PC_GAME_GENERIC_NAMES = /^(launcher|game|application|setup|windows|linux|steam)$/i;
 export const PC_GAME_BINARY_DIRS = /^(bin|binaries|win64|win32|x64|x86|game)$/i;
 export const PC_GAME_INFO_TIMEOUT_MS = 8000;
-export const WINDOWS_EMULATOR = { id: 'windows', name: 'Windows' };
+export const WINDOWS_EMULATOR = { id: 'windows', name: 'Linux' };
 
 export const FILE_BROWSER_HIDDEN_NAMES =
-  /^(\$|System Volume Information$|Recovery$|PerfLogs$|Config\.Msi$|desktop\.ini$|thumbs\.db$)/i;
-export const FILE_BROWSER_EXE_PATTERN = /\.exe$/i;
+  /^(\$|System Volume Information$|Recovery$|PerfLogs$|Config\.Msi$|desktop\.ini$|thumbs\.db$|\.|lost\+found$)/i;
+export const FILE_BROWSER_EXE_PATTERN = /\.(exe|appimage|sh|x86_64|x86|bin|run|AppImage|desktop)$/i;
 export const FILE_BROWSER_IMAGE_PATTERN = /\.(png|jpe?g|webp)$/i;
 export const ROM_DETECTION_MAX_ENTRIES = 20000;
 export const ROM_DETECTION_DEPTH = 4;

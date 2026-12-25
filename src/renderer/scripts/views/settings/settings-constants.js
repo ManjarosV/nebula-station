@@ -36,6 +36,7 @@ export const SETTINGS_PAGES = [
   { id: 'controls', label: 'Controles', icon: ICONS.gamepad },
   { id: 'covers', label: 'Capas', icon: ICONS.image },
   { id: 'library', label: 'Biblioteca', icon: ICONS.library },
+  { id: 'resources', label: 'Recursos legais', icon: ICONS.globe },
   { id: 'about', label: 'Sobre', icon: ICONS.info },
 ];
 

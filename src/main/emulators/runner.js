@@ -1,18 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  PC_GAME_EMPTY_POLLS_TO_FINISH,
-  PC_GAME_WATCH_MS,
-  WINDOWS_EMULATOR,
-} from '../constants/library.js';
+import { PC_GAME_EMPTY_POLLS_TO_FINISH, PC_GAME_WATCH_MS, WINDOWS_EMULATOR } from '../constants/library.js';
 import { MESSAGES } from '../constants/messages.js';
 import { findSystemById, getBaseDir, resolveConfigPath } from '../core/config-store.js';
 import { appendLauncherLog } from '../core/launcher-log.js';
-import { listProcessesInFolder } from '../system/processes.js';
+import { listProcessesInFolder, listRunningProcesses } from '../system/processes.js';
 import { buildEmulatorArguments } from './command-line.js';
 
+import { isWindows as IS_WINDOWS } from '../../platform/index.js';
 const ELEVATION_ERROR_PATTERN = /EACCES|740|elevation/i;
+const isUri = (v) => /^[a-z][a-z0-9+.-]*:\/\//i.test(String(v || '').trim());
 
 let currentSession = null;
 let gameProcessIdCache = { at: 0, ids: [] };
@@ -26,36 +24,46 @@ export const pickEmulator = (system, emulatorOverride) =>
 const formatExitLog = ({ label, code, durationMs, error }) =>
   `EXIT ${label} code=${code} ${Math.round(durationMs / 1000)}s${error ? ` error=${error}` : ''}`;
 
-const resolveRealDirectory = (dir) => {
-  try {
-    return fs.realpathSync.native(dir);
-  } catch {
-    return dir;
-  }
-};
+const resolveRealDirectory = (dir) => { try { return fs.realpathSync.native(dir); } catch { return dir; } };
 
 const listNewFolderProcessIds = (folder, initialProcessIds) =>
-  listProcessesInFolder(folder)
-    .map((processInfo) => processInfo.pid)
-    .filter((processId) => !initialProcessIds.has(processId));
+  listProcessesInFolder(folder).map((p) => p.pid).filter((pid) => !initialProcessIds.has(pid));
 
 const spawnExecutable = (exePath, args, cwd) => {
-  try {
-    return spawn(exePath, args, { cwd, stdio: 'ignore', windowsHide: false });
-  } catch {
-    return null;
-  }
+  try { return spawn(exePath, args, { cwd, stdio: 'ignore', windowsHide: false }); } catch { return null; }
+};
+
+const killPid = (pid) => {
+  if (!pid) return;
+  if (IS_WINDOWS) { execFile('taskkill', ['/PID', String(pid), '/T', '/F'], () => {}); return; }
+  try { process.kill(Number(pid), 'SIGTERM'); } catch {}
+  setTimeout(() => { try { process.kill(Number(pid), 'SIGKILL'); } catch {} }, 1200);
 };
 
 const startPcGame = ({ game, onExit, openWithShell }) => {
-  const exePath = resolveConfigPath(game.path);
-  if (!exePath || !fs.existsSync(exePath))
-    return { ok: false, error: MESSAGES.executableNotFound(exePath) };
+  const raw = String(game.path || '').trim();
+  if (isUri(raw)) {
+    appendLauncherLog(`START PC URI: "${raw}"`);
+    const startedAt = Date.now();
+    let done = false;
+    const finish = (code, error) => {
+      if (done) return; done = true; currentSession = null;
+      onExit({ game, emulator: WINDOWS_EMULATOR.id, code, duration: Date.now() - startedAt, error });
+    };
+    // fire-and-forget; we can't reliably track external URI launches
+    Promise.resolve(openWithShell(raw)).catch((e) => appendLauncherLog(`PC URI open error: ${e?.message || e}`));
+    // keep a lightweight session so UI can "stop" (just clears state)
+    currentSession = { child: null, emulator: WINDOWS_EMULATOR, isPcGame: true, gameDir: '', exePath: raw, gameExeName: '', initialProcessIds: new Set(), processIds: [], isUriLaunch: true };
+    // auto-finish after a short delay so the UI doesn't get stuck if we can't observe the process
+    setTimeout(() => finish(0, null), 1500);
+    return { ok: true, emulator: WINDOWS_EMULATOR.id, emulatorName: WINDOWS_EMULATOR.name };
+  }
+
+  const exePath = resolveConfigPath(raw);
+  if (!exePath || !fs.existsSync(exePath)) return { ok: false, error: MESSAGES.executableNotFound(exePath) };
   const gameDir = resolveRealDirectory(path.dirname(exePath));
   appendLauncherLog(`START PC: "${exePath}"`);
-  const initialProcessIds = new Set(
-    listProcessesInFolder(gameDir).map((processInfo) => processInfo.pid),
-  );
+  const initialProcessIds = new Set(listProcessesInFolder(gameDir).map((p) => p.pid));
   const startedAt = Date.now();
   const gameExeName = path.basename(exePath).toLowerCase();
   let isFinished = false;
@@ -75,16 +83,7 @@ const startPcGame = ({ game, onExit, openWithShell }) => {
   };
 
   const child = spawnExecutable(exePath, [], gameDir);
-  currentSession = {
-    child,
-    emulator: WINDOWS_EMULATOR,
-    isPcGame: true,
-    gameDir,
-    exePath,
-    gameExeName,
-    initialProcessIds,
-    processIds: [],
-  };
+  currentSession = { child, emulator: WINDOWS_EMULATOR, isPcGame: true, gameDir, exePath, gameExeName, initialProcessIds, processIds: [] };
 
   if (child) {
     child.on('error', (error) => {
@@ -96,9 +95,7 @@ const startPcGame = ({ game, onExit, openWithShell }) => {
       }
       finish(-1, error.message);
     });
-    child.on('exit', () => {
-      isChildAlive = false;
-    });
+    child.on('exit', (code) => { isChildAlive = false; if (code === 0) exitedCleanlyAt = Date.now(); });
   } else {
     isChildAlive = false;
     openWithShell(exePath);
@@ -106,17 +103,23 @@ const startPcGame = ({ game, onExit, openWithShell }) => {
 
   watchTimer = setInterval(() => {
     if (isChildAlive) return;
-    const newProcesses = listProcessesInFolder(gameDir).filter(
-      (processInfo) => !initialProcessIds.has(processInfo.pid),
-    );
-    currentSession.processIds = newProcesses.map((processInfo) => processInfo.pid);
-    /* Auxiliares da pasta (CRS, crash handler, launcher) nao contam como jogo:
-       se contassem, a interface ficaria para sempre no preto quando o jogo fecha. */
-    const gameStillRunning = newProcesses.some(
-      (processInfo) => path.basename(processInfo.exe).toLowerCase() === gameExeName,
-    );
+    const inFolder = listProcessesInFolder(gameDir).filter((p) => !initialProcessIds.has(p.pid));
+    let matched = inFolder.filter((p) => path.basename(p.exe).toLowerCase() === gameExeName);
+    // Linux fallback: forked/detached games may resolve to a different path; match by basename globally.
+    if (!matched.length && !IS_WINDOWS) {
+      try {
+        matched = listRunningProcesses().filter((p) => !initialProcessIds.has(p.pid) && path.basename(p.exe).toLowerCase() === gameExeName);
+      } catch { /* ignore */ }
+    }
+    // Only trust "any new process in folder" when the folder is not a shared system bin dir (e.g. /usr/bin would match unrelated processes).
+    const sharedDir = !IS_WINDOWS && /^(\/usr\/bin|\/usr\/sbin|\/bin|\/sbin|\/usr\/local\/bin)$/i.test(path.resolve(gameDir || ''));
+    const tracked = matched.length ? matched : (sharedDir ? [] : inFolder);
+    currentSession.processIds = tracked.map((p) => p.pid);
+    const gameStillRunning = tracked.length > 0;
     emptyPolls = gameStillRunning ? 0 : emptyPolls + 1;
-    if (emptyPolls >= PC_GAME_EMPTY_POLLS_TO_FINISH) finish(0, null);
+    // grace period on Linux for single-instance/forking launchers (hand-off to existing instance)
+    const minWaitMs = IS_WINDOWS ? 0 : 10000;
+    if (emptyPolls >= PC_GAME_EMPTY_POLLS_TO_FINISH && (Date.now() - startedAt) >= minWaitMs) finish(0, null);
   }, PC_GAME_WATCH_MS);
 
   return { ok: true, emulator: WINDOWS_EMULATOR.id, emulatorName: WINDOWS_EMULATOR.name };
@@ -128,8 +131,7 @@ const validateEmulatorLaunch = (game, emulatorOverride) => {
   const emulator = pickEmulator(system, emulatorOverride);
   if (!emulator) return { error: MESSAGES.noEmulatorForSystem(system.name) };
   const exePath = resolveConfigPath(emulator.exe);
-  if (!exePath || !fs.existsSync(exePath))
-    return { error: MESSAGES.executableNotFound(emulator.exe) };
+  if (!exePath || !fs.existsSync(exePath)) return { error: MESSAGES.executableNotFound(emulator.exe) };
   const romPath = resolveConfigPath(game.path);
   if (!fs.existsSync(romPath)) return { error: MESSAGES.romNotFound(game.path) };
   return { emulator, exePath, romPath };
@@ -146,28 +148,16 @@ const startEmulatorGame = ({ game, emulatorOverride, onExit }) => {
     baseDir: getBaseDir(),
     exeDir: path.dirname(exePath),
   });
-  appendLauncherLog(
-    `START ${emulator.name}: "${exePath}" ${args.map((arg) => JSON.stringify(arg)).join(' ')}`,
-  );
+  appendLauncherLog(`START ${emulator.name}: "${exePath}" ${args.map((arg) => JSON.stringify(arg)).join(' ')}`);
 
   let child;
   try {
-    child = spawn(exePath, args, {
-      cwd: path.dirname(exePath),
-      stdio: 'ignore',
-      windowsHide: false,
-    });
+    child = spawn(exePath, args, { cwd: path.dirname(exePath), stdio: 'ignore', windowsHide: false });
   } catch (error) {
     return { ok: false, error: error.message };
   }
   const startedAt = Date.now();
-  currentSession = {
-    child,
-    emulator,
-    isPcGame: false,
-    exePath,
-    gameExeName: path.basename(exePath).toLowerCase(),
-  };
+  currentSession = { child, emulator, isPcGame: false, exePath, gameExeName: path.basename(exePath).toLowerCase() };
   let isFinished = false;
   const finish = (code, error) => {
     if (isFinished) return;
@@ -192,24 +182,19 @@ export const startGame = ({ game, emulatorOverride, onExit, openWithShell }) => 
 export const killGame = () => {
   if (!currentSession) return false;
   const processIds = new Set(currentSession.child?.pid ? [currentSession.child.pid] : []);
-  if (currentSession.isPcGame) {
-    for (const processId of listNewFolderProcessIds(
-      currentSession.gameDir,
-      currentSession.initialProcessIds,
-    )) {
+  if (currentSession.isPcGame && currentSession.gameDir) {
+    for (const processId of listNewFolderProcessIds(currentSession.gameDir, currentSession.initialProcessIds || new Set())) {
       processIds.add(processId);
     }
   }
-  appendLauncherLog(`KILL ${currentSession.emulator.name} pids=${[...processIds].join(',')}`);
-  for (const processId of processIds) {
-    execFile('taskkill', ['/PID', String(processId), '/T', '/F'], () => {});
-  }
+  appendLauncherLog(`KILL ${currentSession.emulator?.name || 'game'} pids=${[...processIds].join(',')}`);
+  for (const processId of processIds) killPid(processId);
+  if (currentSession.isUriLaunch) { currentSession = null; }
   return true;
 };
 
 export const isGameRunning = () => Boolean(currentSession);
 
-/* Every PID that may own the game window (launcher, emulator, spawned processes). */
 export const getSessionProcessIds = () => {
   if (!currentSession) return [];
   const processIds = new Set();
@@ -218,7 +203,6 @@ export const getSessionProcessIds = () => {
   return [...processIds];
 };
 
-/* PIDs of the real game/emulator, excluding auxiliary launchers. */
 export const getGameProcessIds = () => {
   if (!currentSession) return [];
   if (Date.now() - gameProcessIdCache.at < 1000) return gameProcessIdCache.ids;
@@ -227,9 +211,7 @@ export const getGameProcessIds = () => {
   const exeName = currentSession.gameExeName;
   if (currentSession.isPcGame && exeName && currentSession.gameDir) {
     for (const processInfo of listProcessesInFolder(currentSession.gameDir)) {
-      if (path.basename(processInfo.exe).toLowerCase() === exeName) {
-        processIds.add(processInfo.pid);
-      }
+      if (path.basename(processInfo.exe).toLowerCase() === exeName) processIds.add(processInfo.pid);
     }
   }
   gameProcessIdCache = { at: Date.now(), ids: [...processIds] };

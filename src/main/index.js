@@ -1,13 +1,16 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { app, powerMonitor } from 'electron';
+import { isWindows as IS_WINDOWS, isLinux as IS_LINUX } from '../platform/index.js';
 
 // VM/RDP environments often fail spawning Chromium's GPU process (error_code=18 -> FATAL).
 // In-process GPU keeps rendering working without the separate GPU process.
 // disable-direct-composition avoids gray/blank window when DWM presentation fails, with less lag than disabling GPU compositing.
-app.commandLine.appendSwitch('in-process-gpu');
-app.commandLine.appendSwitch('disable-gpu-sandbox');
-app.commandLine.appendSwitch('disable-direct-composition');
+if (IS_WINDOWS) {
+  app.commandLine.appendSwitch('in-process-gpu');
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+  app.commandLine.appendSwitch('disable-direct-composition');
+}
 import {
   DATA_DIR_NAME,
   DATA_FILES,
@@ -21,6 +24,7 @@ import {
 import {
   configureAppPaths,
   ensureDirectory,
+  findPortableRootDir,
   resolveDataPath,
   resolveRootDir,
 } from './core/app-paths.js';
@@ -33,6 +37,7 @@ import {
   isGameRunning,
   killGame,
 } from './emulators/runner.js';
+import { waitForGameAudio } from './system/audio-monitor.js';
 import { startComboWatcher } from './input/combo-watcher.js';
 import { createControllerHub } from './input/controller-hub.js';
 import { GUIDE_ACTIONS, resolveGuideAction } from './input/guide-press.js';
@@ -86,14 +91,30 @@ import {
 let isConsoleMode =
   process.argv.includes('--console-mode') || process.env.EMU_CONSOLE_MODE === '1';
 
+const isAppImage = Boolean(process.env.APPIMAGE);
 const rootDir = resolveRootDir({ isPackaged: app.isPackaged, execPath: process.execPath });
-configureAppPaths({
-  rootDir,
-  dataDir: process.env.EMU_DATA
-    ? path.resolve(process.env.EMU_DATA)
-    : path.join(rootDir, DATA_DIR_NAME),
-});
-app.setPath('userData', ensureDirectory(resolveDataPath(ELECTRON_DATA_DIR)));
+const portableRoot =
+  app.isPackaged && !isAppImage ? findPortableRootDir(path.dirname(process.execPath)) : null;
+const resolveDefaultDataDir = () => {
+  if (process.env.EMU_DATA) return path.resolve(process.env.EMU_DATA);
+  if (portableRoot) return path.join(rootDir, DATA_DIR_NAME);
+  if (app.isPackaged) return path.join(app.getPath('appData'), 'nebula-station');
+  return path.join(rootDir, DATA_DIR_NAME);
+};
+
+let defaultDataDir = resolveDefaultDataDir();
+configureAppPaths({ rootDir, dataDir: defaultDataDir });
+try {
+  app.setPath('userData', ensureDirectory(resolveDataPath(ELECTRON_DATA_DIR)));
+} catch (err) {
+  if (!app.isPackaged || process.env.EMU_DATA) throw err;
+  const fallbackDataDir = path.join(app.getPath('appData'), 'nebula-station');
+  if (fallbackDataDir === defaultDataDir) throw err;
+  console.warn('[paths] data dir not writable, falling back to appData:', err?.message || err);
+  defaultDataDir = fallbackDataDir;
+  configureAppPaths({ rootDir, dataDir: defaultDataDir });
+  app.setPath('userData', ensureDirectory(resolveDataPath(ELECTRON_DATA_DIR)));
+}
 
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();
@@ -275,6 +296,16 @@ const watchGameFocus = ({ fresh = false, holdMs = GAME_LOAD_HOLD_MS } = {}) => {
     }, minHoldMs);
     pendingGameFocus.holdTimer = holdTimer;
     pendingGameFocus.revealTimer = revealTimer;
+
+    // Linux: confirm real audio when possible (PipeWire/Pulse) so handoff isn't purely timer-based.
+    if (IS_LINUX) {
+      waitForGameAudio({ timeoutMs: Math.max(8000, minHoldMs + 10000), pids: getSessionProcessIds() })
+        .then((res) => {
+          if (controller.signal.aborted || !isGameRunning() || !res?.detected) return;
+          gameAudioReady = true; // poll loop will finish once foreground/hold conditions are met
+        })
+        .catch(() => {});
+    }
   }
 };
 

@@ -112,6 +112,10 @@ const readExeVersions = (files) =>
       resolve({});
       return;
     }
+    if (process.platform !== 'win32') {
+      resolve({});
+      return;
+    }
     execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', EXE_VERSION_SCRIPT],

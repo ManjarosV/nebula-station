@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { COVER_IMAGE_EXTENSIONS, DATA_FILES } from '../constants/app.js';
 import {
   PC_GAME_BINARY_DIRS,
@@ -15,47 +16,54 @@ import { readJsonFileOrDefault, writeJsonFile } from '../core/json-file.js';
 import { saveExeIcon } from './exe-icon.js';
 import { calculateGameId } from './rom-titles.js';
 import { markGameRemoved, unmarkGameRemoved, isRemovedGame } from './removed-games.js';
+import { isWindows as IS_WINDOWS } from '../../platform/index.js';
 
 const ICON_EXTENSIONS = ['.png', '.ico'];
 const MIN_SUGGESTED_TITLE_LENGTH = 2;
 const PRODUCT_INFO_SCRIPT =
   '$v=(Get-Item -LiteralPath $env:PD_EXE).VersionInfo; [Console]::OutputEncoding=[Text.Encoding]::UTF8; @($v.ProductName,$v.FileDescription) -join "`n"';
+const execFileAsync = promisify(execFile);
 
+const isUriTarget = (value) => /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(String(value || '').trim());
 const resolveIconDir = () => resolveDataPath('cache', 'icons');
-
-const pathExists = (filePath) => {
-  const full = resolveConfigPath(filePath);
-  if (!full) return false;
-  try { return fs.existsSync(full); } catch { return false; }
+const pathExists = (filePath) => Boolean(filePath) && fs.existsSync(filePath);
+const readFileSizeOrZero = (filePath) => {
+  try { return fs.statSync(filePath).size; } catch { return 0; }
 };
-
-export const listPcGames = () => {
-  const pcGames = readJsonFileOrDefault(resolveDataPath(DATA_FILES.pcGames), []);
-  const list = Array.isArray(pcGames) ? pcGames : [];
-  let changed = false;
-  const filtered = list.filter((pcGame) => {
-    const exe = String(pcGame?.exe || '');
-    const id = String(pcGame?.id || '');
-    // Drop entries whose executable was removed from disk (user uninstalled/moved).
-    if (exe && !pathExists(exe)) { changed = true; return false; }
-    // Drop entries the user explicitly removed from the launcher.
-    if (isRemovedGame({ id, filePath: resolveConfigPath(exe) })) { changed = true; return false; }
-    return true;
-  });
-  if (changed) savePcGames(filtered);
-  return filtered;
-};
-
+const listPcGames = () => readJsonFileOrDefault(resolveDataPath(DATA_FILES.pcGames), []);
 const savePcGames = (pcGames) => writeJsonFile(resolveDataPath(DATA_FILES.pcGames), pcGames);
 
-const calculatePcGameId = (exePath) =>
-  calculateGameId(`pc|${resolveConfigPath(exePath).toLowerCase()}`);
+export { listPcGames, savePcGames };
 
-const readFileSizeOrZero = (file) => {
+export const calculatePcGameId = (exePath) => {
+  const raw = String(exePath || '').trim();
+  if (isUriTarget(raw)) {
+    // Stable ID for URIs (steam://rungameid/12345, etc.)
+    const norm = raw.toLowerCase().replace(/\/+$/, '');
+    return calculateGameId(norm);
+  }
+  return calculateGameId(path.resolve(raw).toLowerCase());
+};
+
+export const getPcGameProductNames = async (exePath) => {
+  if (!IS_WINDOWS || isUriTarget(exePath)) return [];
   try {
-    return fs.statSync(file).size;
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', PRODUCT_INFO_SCRIPT],
+      {
+        windowsHide: true,
+        timeout: PC_GAME_INFO_TIMEOUT_MS,
+        maxBuffer: 512 * 1024,
+        env: { ...process.env, PD_EXE: String(exePath) },
+      },
+    );
+    return String(stdout || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
   } catch {
-    return 0;
+    return [];
   }
 };
 
@@ -64,12 +72,14 @@ export const mapPcGameToLibraryEntry = (pcGame, { fullPath, sizeBytes }) => ({
   system: PC_SYSTEM_ID,
   native: true,
   path: pcGame.exe,
-  file: path.basename(fullPath),
-  base: path.basename(fullPath, path.extname(fullPath)),
+  file: isUriTarget(pcGame.exe) ? pcGame.exe : path.basename(fullPath),
+  base: isUriTarget(pcGame.exe) ? (pcGame.title || pcGame.exe) : path.basename(fullPath, path.extname(fullPath)),
   title: pcGame.title,
   region: '',
   size: sizeBytes,
   added: pcGame.added || 0,
+  source: pcGame.source || '',
+  launchOptions: pcGame.launchOptions || '',
 });
 
 export const listPcLibraryEntries = () => {
@@ -78,7 +88,12 @@ export const listPcLibraryEntries = () => {
   let pruned = false;
 
   for (const pcGame of games) {
-    const fullPath = resolveConfigPath(pcGame.exe);
+    const raw = String(pcGame.exe || '').trim();
+    if (isUriTarget(raw)) {
+      kept.push(pcGame);
+      continue;
+    }
+    const fullPath = resolveConfigPath(raw);
     if (!fs.existsSync(fullPath)) {
       // Jogo desinstalado/removido do PC: sai da interface.
       // Não marca como "removido pelo usuário" — se reinstalar, pode voltar.
@@ -88,17 +103,29 @@ export const listPcLibraryEntries = () => {
     kept.push(pcGame);
   }
 
-  if (pruned) writePcGames(kept);
+  if (pruned) savePcGames(kept);
 
   return kept.map((pcGame) => {
-    const fullPath = resolveConfigPath(pcGame.exe);
-    return mapPcGameToLibraryEntry(pcGame, { fullPath, sizeBytes: readFileSizeOrZero(fullPath) });
+    const raw = String(pcGame.exe || '').trim();
+    const isUri = isUriTarget(raw);
+    const fullPath = isUri ? raw : resolveConfigPath(raw);
+    return mapPcGameToLibraryEntry(pcGame, { fullPath, sizeBytes: isUri ? 0 : readFileSizeOrZero(fullPath) });
   });
 };
 
 export const buildFallbackTitle = (exePath) => {
-  const folderName = path.basename(path.dirname(exePath));
-  const baseName = path.basename(exePath, path.extname(exePath));
+  const raw = String(exePath || '').trim();
+  if (isUriTarget(raw)) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'steam:') return `Steam App ${u.pathname.replace(/^\/+/, '') || u.host || ''}`.trim();
+      return u.hostname || raw;
+    } catch {
+      return raw;
+    }
+  }
+  const folderName = path.basename(path.dirname(raw));
+  const baseName = path.basename(raw, path.extname(raw));
   return PC_GAME_BINARY_DIRS.test(folderName) ? baseName : folderName || baseName;
 };
 
@@ -106,68 +133,72 @@ export const pickSuggestedTitle = (candidates) =>
   candidates.find(
     (candidate) =>
       candidate &&
-      candidate.length > MIN_SUGGESTED_TITLE_LENGTH &&
+      candidate.length >= MIN_SUGGESTED_TITLE_LENGTH &&
       !PC_GAME_GENERIC_NAMES.test(candidate),
-  ) ?? null;
+  ) ?? candidates.find(Boolean) ?? '';
 
-const readProductNames = (exePath) =>
-  new Promise((resolve) => {
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', PRODUCT_INFO_SCRIPT],
-      {
-        env: { ...process.env, PD_EXE: exePath },
-        timeout: PC_GAME_INFO_TIMEOUT_MS,
-        windowsHide: true,
-      },
-      (error, output) =>
-        resolve(
-          error
-            ? []
-            : String(output)
-                .split(/\r?\n/)
-                .map((line) => line.trim()),
-        ),
-    );
-  });
-
-export const readPcGameInfo = async (exe) => {
-  const exePath = resolveConfigPath(exe);
-  const productNames = await readProductNames(exePath);
-  return {
-    exe: exePath,
-    suggestedTitle: pickSuggestedTitle(productNames.slice(0, 2)) ?? buildFallbackTitle(exePath),
-    exists: fs.existsSync(exePath),
-  };
+export const suggestPcGameTitle = async (exePath) => {
+  const fullPath = resolveConfigPath(exePath);
+  if (isUriTarget(exePath)) return buildFallbackTitle(exePath);
+  const fallbackTitle = buildFallbackTitle(fullPath);
+  const productNames = await getPcGameProductNames(fullPath);
+  return pickSuggestedTitle([...productNames, fallbackTitle]);
 };
 
-export const savePcGameIcon = async (gameId, exe, readFileIcon) => {
+export const suggestPcGameInfo = async (exePath) => {
+  const raw = String(exePath || '').trim();
+  const fullPath = isUriTarget(raw) ? raw : resolveConfigPath(raw);
+  const folderName = isUriTarget(raw) ? '' : path.basename(path.dirname(fullPath));
+  const baseName = isUriTarget(raw) ? buildFallbackTitle(raw) : path.basename(fullPath, path.extname(fullPath));
+  const title = await suggestPcGameTitle(raw);
+  return { title, folderName, baseName };
+};
+
+export const savePcGameIcon = async (gameId, exePath, readFileIcon, iconHint = '') => {
+  if (isUriTarget(exePath) && !iconHint) return null;
   try {
     return await saveExeIcon({
-      exePath: resolveConfigPath(exe),
+      exePath: isUriTarget(exePath) ? '' : resolveConfigPath(exePath),
       iconDir: resolveIconDir(),
       iconId: gameId,
       readFileIcon,
+      iconHint,
     });
   } catch {
     return null;
   }
 };
 
-export const createPcGame = async (exe, title, readFileIcon, now = Date.now(), { allowRemoved = false } = {}) => {
-  const exePath = resolveConfigPath(exe);
-  if (!fs.existsSync(exePath)) return { ok: false, error: MESSAGES.pcExecutableNotFound };
+const normalizeCreateArgs = (args) => {
+  if (args.length === 1 && typeof args[0] === 'object' && args[0] && !Array.isArray(args[0])) {
+    const o = args[0];
+    return { exe: o.exePath || o.exe, title: o.title || o.name || '', readFileIcon: o.readFileIcon, now: o.now || Date.now(), allowRemoved: Boolean(o.allowRemoved), source: o.source || '', launchOptions: o.launchOptions || '', iconHint: o.iconPath || o.iconHint || o.icon || '' };
+  }
+  const [exe, title, readFileIcon, now = Date.now(), opts = {}] = args;
+  return { exe, title, readFileIcon, now, allowRemoved: Boolean(opts?.allowRemoved), source: opts?.source || '', launchOptions: opts?.launchOptions || '', iconHint: opts?.iconPath || opts?.iconHint || opts?.icon || '' };
+};
+
+export const createPcGame = async (...args) => {
+  const { exe, title, readFileIcon, now, allowRemoved, source, launchOptions, iconHint } = normalizeCreateArgs(args);
+  const raw = String(exe || '').trim();
+  if (!raw) return { ok: false, error: MESSAGES.pcExecutableNotFound };
+  const isUri = isUriTarget(raw);
+  const exePath = isUri ? raw : resolveConfigPath(raw);
+  if (!isUri && !fs.existsSync(exePath)) return { ok: false, error: MESSAGES.pcExecutableNotFound };
   const gameId = calculatePcGameId(exePath);
   const removed = isRemovedGame({ id: gameId, filePath: exePath });
   if (removed && !allowRemoved) return { ok: false, error: 'removed', removed: true, id: gameId };
   if (removed && allowRemoved) unmarkGameRemoved({ id: gameId, filePath: exePath });
   const pcGames = listPcGames();
   const existingGame = pcGames.find((pcGame) => pcGame.id === gameId);
+  const entry = { id: gameId, title, exe: isUri ? exePath : toPortablePath(exePath), added: existingGame?.added || now };
+  if (source) entry.source = source;
+  if (launchOptions) entry.launchOptions = launchOptions;
   const nextGames = existingGame
-    ? pcGames.map((pcGame) => (pcGame.id === gameId ? { ...pcGame, title } : pcGame))
-    : [...pcGames, { id: gameId, title, exe: toPortablePath(exePath), added: now }];
+    ? pcGames.map((pcGame) => (pcGame.id === gameId ? { ...pcGame, ...entry } : pcGame))
+    : [...pcGames, entry];
   savePcGames(nextGames);
-  const icon = await savePcGameIcon(gameId, exePath, readFileIcon);
+  const icon = await savePcGameIcon(gameId, exePath, readFileIcon, iconHint);
   return { ok: true, id: gameId, existed: Boolean(existingGame), icon };
 };
 
@@ -178,30 +209,24 @@ export const updatePcGame = (gameId, patch) => {
   const updatedGame = {
     ...pcGame,
     ...(patch.title ? { title: patch.title } : {}),
-    ...(patch.exe ? { exe: toPortablePath(resolveConfigPath(patch.exe)) } : {}),
+    ...(patch.exe ? { exe: isUriTarget(patch.exe) ? patch.exe : toPortablePath(resolveConfigPath(patch.exe)) } : {}),
   };
   savePcGames(pcGames.map((candidate) => (candidate.id === gameId ? updatedGame : candidate)));
   return updatedGame;
 };
 
-export const deletePcGame = (gameId) => {
-  const all = (() => {
-    const raw = readJsonFileOrDefault(resolveDataPath(DATA_FILES.pcGames), []);
-    return Array.isArray(raw) ? raw : [];
-  })();
-  const target = all.find((pcGame) => pcGame.id === gameId);
-  if (target) {
-    markGameRemoved({ id: gameId, filePath: resolveConfigPath(target.exe) });
-  } else {
-    markGameRemoved({ id: gameId, filePath: '' });
-  }
-  savePcGames(all.filter((pcGame) => pcGame.id !== gameId));
+export const removePcGame = (gameId) => {
+  const pcGames = listPcGames();
+  const game = pcGames.find((g) => g.id === gameId) ?? null;
+  savePcGames(pcGames.filter((pcGame) => pcGame.id !== gameId));
+  // Marca como removido para o scanner automático não reimportar.
+  if (game) markGameRemoved({ id: gameId, filePath: game.exe });
   const generatedFiles = [
     ...ICON_EXTENSIONS.map((extension) => path.join(resolveIconDir(), gameId + extension)),
-    resolveDataPath('cache', 'covers', PC_SYSTEM_ID, `${gameId}.png`),
-    ...COVER_IMAGE_EXTENSIONS.map((extension) =>
+    ...COVER_IMAGE_EXTENSIONS.flatMap((extension) => [
+      resolveDataPath('cache', 'covers', PC_SYSTEM_ID, gameId + extension),
       resolveDataPath('backgrounds', PC_SYSTEM_ID, gameId + extension),
-    ),
+    ]),
   ];
   for (const file of generatedFiles) fs.rmSync(file, { force: true });
 };
@@ -212,7 +237,20 @@ export const findPcGameIconFile = (gameId) =>
   ) ?? null;
 
 export const isPcGameRemoved = (exePath) => {
-  const full = resolveConfigPath(exePath);
+  const raw = String(exePath || '').trim();
+  const full = isUriTarget(raw) ? raw : resolveConfigPath(raw);
   const id = calculatePcGameId(full);
   return isRemovedGame({ id, filePath: full });
+};
+
+export const deletePcGame = removePcGame;
+
+export const readPcGameInfo = async (exe) => {
+  const raw = String(exe || '').trim();
+  const exePath = isUriTarget(raw) ? raw : resolveConfigPath(raw);
+  return {
+    exe: exePath,
+    suggestedTitle: await suggestPcGameTitle(raw),
+    exists: isUriTarget(raw) || fs.existsSync(exePath),
+  };
 };

@@ -49,7 +49,7 @@ const renderBrowserHtml = ({ mode, title, places }) =>
   (mode === 'dir'
     ? `<button class="btn-pill focusable fb-use" data-group="fbfoot" data-act="use">${renderGlyph('y')} Usar esta pasta</button>`
     : '') +
-  `<button class="btn-pill focusable" data-group="fbfoot" data-act="native">${renderGlyph('x')} Explorer do Windows</button>` +
+  `<button class="btn-pill focusable" data-group="fbfoot" data-act="native">${renderGlyph('x')} Gerenciador de arquivos</button>` +
   `<button class="btn-pill focusable" data-group="fbfoot" data-act="cancel">Cancelar</button></div>`;
 
 const renderEntry = (entry, index) =>

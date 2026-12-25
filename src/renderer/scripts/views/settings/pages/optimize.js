@@ -55,7 +55,7 @@ const updateGpuCards = (panel, sample) => {
       updatePerfCard(panel, key, {
         percent: 0,
         value: '<b>…</b>',
-        subtitle: 'Lendo contadores do Windows…',
+        subtitle: 'Lendo contadores do sistema…',
       });
     }
     return;
@@ -246,7 +246,7 @@ export const buildOptimizeRows = (context) => {
     {
       type: 'toggle',
       label: 'Compactar memória dos outros programas',
-      desc: 'Pede ao Windows para devolver a memória ociosa dos programas que continuam abertos. Não fecha nada.',
+      desc: 'Pede ao sistema para devolver memória ociosa dos programas que continuam abertos (quando suportado). Não fecha nada.',
       get: () => optimize.trimOthers !== false,
       set: (value) => {
         optimize.trimOthers = value;
@@ -265,7 +265,7 @@ export const buildOptimizeRows = (context) => {
       style: 'action',
       icon: ICONS.plus,
       label: 'Adicionar programa',
-      desc: 'Nome do executável sem .exe (veja em "Programas que mais usam memória"). Use * como coringa.',
+      desc: 'Nome do processo/executável (veja em "Programas que mais usam memória"). Use * como coringa.',
       run: () => addKillListProgram(context, optimize),
     },
     {

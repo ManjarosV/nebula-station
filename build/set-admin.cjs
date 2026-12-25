@@ -2,6 +2,13 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Windows-only: marca o executável do Electron/build para solicitar elevação.
+// No Linux/macOS isso não se aplica e deve ser um no-op para não quebrar o npm install.
+if (process.platform !== 'win32') {
+  console.log('set-admin: ignorado (apenas Windows).');
+  process.exit(0);
+}
+
 const ROOT = path.join(__dirname, '..');
 const RCEDIT_PATH = path.join(ROOT, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe');
 const LEVEL = 'requireAdministrator';
@@ -15,6 +22,7 @@ const patched = [];
 const skipped = [];
 for (const executablePath of targets) {
   if (!fs.existsSync(executablePath)) continue;
+  if (!fs.existsSync(RCEDIT_PATH)) continue;
   try {
     execFileSync(RCEDIT_PATH, [executablePath, '--set-requested-execution-level', LEVEL], {
       stdio: 'ignore',

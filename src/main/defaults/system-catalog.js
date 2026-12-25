@@ -1,45 +1,50 @@
-const buildMgba = () => ({
-  id: 'mgba',
-  name: 'mGBA',
-  exe: 'cores/gba/mgba/mGBA.exe',
-  args: '-f "{rom}"',
-});
-
-const buildMesen = () => ({
-  id: 'mesen',
-  name: 'Mesen',
-  exe: 'cores/nes/mesen/Mesen.exe',
-  args: '"{rom}" --fullscreen',
-});
-
-const buildRavba = () => ({
-  id: 'ravba',
-  name: 'RAVBA',
-  exe: 'cores/gba/ravba/RAVisualBoyAdvance-M.exe',
-  args: '"{rom}"',
-});
-
-const buildRanes = () => ({
-  id: 'ranes',
-  name: 'RANes',
-  exe: 'cores/nes/ranes/RANes.exe',
-  args: '"{rom}"',
-});
-
-const buildRasnes9x = () => ({
-  id: 'rasnes9x',
-  name: 'RASnes9x',
-  exe: 'cores/snes/rasnes9x/RASnes9x.exe',
-  args: '"{rom}"',
-});
-
-const buildCatalogSystem = ({ romDir, enabled = true, ...system }) => ({
+﻿const buildCatalogSystem = ({ romDir, enabled = true, ...system }) => ({
   ...system,
   enabled,
   romDirs: [`roms/${romDir ?? system.id}`],
 });
 
+// Linux-native / cross-platform emulator defaults (AppImage/binary names).
 export const buildSystemCatalog = () => [
+  buildCatalogSystem({
+    id: 'psx',
+    bios: true,
+    name: 'PlayStation',
+    shortName: 'PS1',
+    color: '#a7a9ac',
+    extensions: ['.bin', '.cue', '.chd', '.iso', '.pbp', '.m3u'],
+    thumbnailsRepo: 'Sony - PlayStation',
+    defaultEmulator: 'duckstation',
+    emulators: [
+      { id: 'duckstation', name: 'DuckStation', exe: 'cores/psx/duckstation/duckstation-qt', args: '-fullscreen -nogui -- "{rom}"' },
+    ],
+  }),
+  buildCatalogSystem({
+    id: 'ps2',
+    bios: true,
+    name: 'PlayStation 2',
+    shortName: 'PS2',
+    color: '#2f5ea8',
+    extensions: ['.iso', '.chd', '.cso', '.bin'],
+    thumbnailsRepo: 'Sony - PlayStation 2',
+    defaultEmulator: 'pcsx2',
+    emulators: [
+      { id: 'pcsx2', name: 'PCSX2', exe: 'cores/ps2/pcsx2/pcsx2-qt', args: '-fullscreen -nogui -- "{rom}"' },
+    ],
+  }),
+  buildCatalogSystem({
+    id: 'psp',
+    bios: false,
+    name: 'PlayStation Portable',
+    shortName: 'PSP',
+    color: '#3e6fb3',
+    extensions: ['.iso', '.cso', '.chd', '.pbp'],
+    thumbnailsRepo: 'Sony - PlayStation Portable',
+    defaultEmulator: 'ppsspp',
+    emulators: [
+      { id: 'ppsspp', name: 'PPSSPP', exe: 'cores/psp/ppsspp/PPSSPPSDL', args: '--fullscreen "{rom}"' },
+    ],
+  }),
   buildCatalogSystem({
     id: 'gba',
     bios: true,
@@ -49,7 +54,9 @@ export const buildSystemCatalog = () => [
     extensions: ['.gba', '.zip', '.7z'],
     thumbnailsRepo: 'Nintendo - Game Boy Advance',
     defaultEmulator: 'mgba',
-    emulators: [buildMgba(), buildRavba()],
+    emulators: [
+      { id: 'mgba', name: 'mGBA', exe: 'cores/gba/mgba/mGBA', args: '-f "{rom}"' },
+    ],
   }),
   buildCatalogSystem({
     id: 'gbc',
@@ -60,7 +67,22 @@ export const buildSystemCatalog = () => [
     extensions: ['.gbc', '.gb', '.zip', '.7z'],
     thumbnailsRepo: 'Nintendo - Game Boy Color',
     defaultEmulator: 'mgba',
-    emulators: [buildMgba(), buildRavba()],
+    emulators: [
+      { id: 'mgba', name: 'mGBA', exe: 'cores/gba/mgba/mGBA', args: '-f "{rom}"' },
+    ],
+  }),
+  buildCatalogSystem({
+    id: 'nds',
+    bios: true,
+    name: 'Nintendo DS',
+    shortName: 'NDS',
+    color: '#b0b0b0',
+    extensions: ['.nds', '.zip', '.7z'],
+    thumbnailsRepo: 'Nintendo - Nintendo DS',
+    defaultEmulator: 'melonds',
+    emulators: [
+      { id: 'melonds', name: 'melonDS', exe: 'cores/nds/melonds/melonDS', args: '"{rom}"' },
+    ],
   }),
   buildCatalogSystem({
     id: 'nes',
@@ -72,9 +94,7 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Nintendo - Nintendo Entertainment System',
     defaultEmulator: 'mesen',
     emulators: [
-      buildMesen(),
-      buildRanes(),
-      { id: 'fceux', name: 'FCEUX', exe: 'cores/nes/fceux/fceux64.exe', args: '"{rom}"' },
+      { id: 'mesen', name: 'Mesen (Mesen2)', exe: 'cores/nes/mesen/Mesen', args: '"{rom}" --fullscreen' },
     ],
   }),
   buildCatalogSystem({
@@ -87,32 +107,8 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Nintendo - Super Nintendo Entertainment System',
     defaultEmulator: 'snes9x',
     emulators: [
-      {
-        id: 'snes9x',
-        name: 'Snes9x',
-        exe: 'cores/snes/snes9x/snes9x-x64.exe',
-        args: '-fullscreen "{rom}"',
-      },
-      buildRasnes9x(),
-      buildMesen(),
-    ],
-  }),
-  buildCatalogSystem({
-    id: 'md',
-    bios: false,
-    name: 'Mega Drive / Genesis',
-    shortName: 'MD',
-    color: '#2b2b2b',
-    extensions: ['.md', '.gen', '.smd', '.bin', '.zip', '.7z'],
-    thumbnailsRepo: 'Sega - Mega Drive - Genesis',
-    defaultEmulator: 'ares',
-    emulators: [
-      {
-        id: 'ares',
-        name: 'ares',
-        exe: 'cores/md/ares/ares.exe',
-        args: '--system "Mega Drive" --fullscreen "{rom}"',
-      },
+      { id: 'snes9x', name: 'Snes9x', exe: 'cores/snes/snes9x/snes9x-gtk', args: '"{rom}" -fullscreen' },
+      { id: 'ares', name: 'ares', exe: 'cores/snes/ares/ares', args: '--system "Super Famicom" --fullscreen "{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -125,31 +121,20 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Nintendo - Nintendo 64',
     defaultEmulator: 'rmg',
     emulators: [
-      {
-        id: 'rmg',
-        name: "Rosalie's Mupen GUI",
-        exe: 'cores/n64/rmg/RMG.exe',
-        args: '--fullscreen --quit-after-emulation "{rom}"',
-      },
-      {
-        id: 'project64',
-        name: 'Project64',
-        exe: 'cores/n64/project64/Project64.exe',
-        args: '"{rom}"',
-      },
+      { id: 'rmg', name: "Rosalie's Mupen GUI (RMG)", exe: 'cores/n64/rmg/RMG', args: '--fullscreen --quit-after-emulation "{rom}"' },
     ],
   }),
   buildCatalogSystem({
-    id: 'dc',
-    bios: true,
-    name: 'Dreamcast',
-    shortName: 'DC',
-    color: '#e0702f',
-    extensions: ['.gdi', '.cdi', '.chd', '.cue'],
-    thumbnailsRepo: 'Sega - Dreamcast',
-    defaultEmulator: 'flycast',
+    id: 'gc',
+    bios: false,
+    name: 'GameCube',
+    shortName: 'GC',
+    color: '#6a5acd',
+    extensions: ['.iso', '.gcm', '.rvz', '.wia', '.ciso', '.wbfs'],
+    thumbnailsRepo: 'Nintendo - GameCube',
+    defaultEmulator: 'dolphin',
     emulators: [
-      { id: 'flycast', name: 'Flycast', exe: 'cores/dc/flycast/flycast.exe', args: '"{rom}"' },
+      { id: 'dolphin', name: 'Dolphin', exe: 'cores/gc/dolphin/dolphin-emu', args: '-b -e "{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -162,12 +147,7 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Nintendo - Wii',
     defaultEmulator: 'dolphin',
     emulators: [
-      {
-        id: 'dolphin',
-        name: 'Dolphin',
-        exe: 'cores/gc/dolphin/Dolphin.exe',
-        args: '-b -e "{rom}"',
-      },
+      { id: 'dolphin', name: 'Dolphin', exe: 'cores/wii/dolphin/dolphin-emu', args: '-b -e "{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -180,7 +160,33 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Nintendo - Wii U',
     defaultEmulator: 'cemu',
     emulators: [
-      { id: 'cemu', name: 'Cemu', exe: 'cores/wiiu/cemu/Cemu.exe', args: '-f -g "{rom}"' },
+      { id: 'cemu', name: 'Cemu', exe: 'cores/wiiu/cemu/Cemu', args: '-f -g "{rom}"' },
+    ],
+  }),
+  buildCatalogSystem({
+    id: 'md',
+    bios: false,
+    name: 'Mega Drive / Genesis',
+    shortName: 'MD',
+    color: '#2b2b2b',
+    extensions: ['.md', '.gen', '.smd', '.bin', '.zip', '.7z'],
+    thumbnailsRepo: 'Sega - Mega Drive - Genesis',
+    defaultEmulator: 'ares',
+    emulators: [
+      { id: 'ares', name: 'ares', exe: 'cores/md/ares/ares', args: '--system "Mega Drive" --fullscreen "{rom}"' },
+    ],
+  }),
+  buildCatalogSystem({
+    id: 'dc',
+    bios: true,
+    name: 'Dreamcast',
+    shortName: 'DC',
+    color: '#e0702f',
+    extensions: ['.gdi', '.cdi', '.chd', '.cue'],
+    thumbnailsRepo: 'Sega - Dreamcast',
+    defaultEmulator: 'flycast',
+    emulators: [
+      { id: 'flycast', name: 'Flycast', exe: 'cores/dc/flycast/flycast', args: '"{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -194,7 +200,7 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Nintendo - Nintendo 3DS',
     defaultEmulator: 'azahar',
     emulators: [
-      { id: 'azahar', name: 'Azahar', exe: 'cores/3ds/azahar/azahar.exe', args: '"{rom}"' },
+      { id: 'azahar', name: 'Azahar', exe: 'cores/3ds/azahar/azahar', args: '"{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -207,30 +213,7 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Microsoft - Xbox',
     defaultEmulator: 'xemu',
     emulators: [
-      {
-        id: 'xemu',
-        name: 'xemu',
-        exe: 'cores/xbox/xemu/xemu.exe',
-        args: '-full-screen -dvd_path "{rom}"',
-      },
-    ],
-  }),
-  buildCatalogSystem({
-    id: 'x360',
-    bios: false,
-    name: 'Xbox 360',
-    shortName: 'X360',
-    color: '#78b82a',
-    extensions: ['.iso', '.xex', '.zar'],
-    thumbnailsRepo: 'Microsoft - Xbox 360',
-    defaultEmulator: 'xenia',
-    emulators: [
-      {
-        id: 'xenia',
-        name: 'Xenia Canary',
-        exe: 'cores/x360/xenia/xenia_canary.exe',
-        args: '--fullscreen "{rom}"',
-      },
+      { id: 'xemu', name: 'xemu', exe: 'cores/xbox/xemu/xemu', args: '-full-screen -dvd_path "{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -244,7 +227,7 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Sony - PlayStation 3',
     defaultEmulator: 'rpcs3',
     emulators: [
-      { id: 'rpcs3', name: 'RPCS3', exe: 'cores/ps3/rpcs3/rpcs3.exe', args: '--no-gui "{rom}"' },
+      { id: 'rpcs3', name: 'RPCS3', exe: 'cores/ps3/rpcs3/rpcs3.AppImage', args: '--no-gui "{rom}"' },
     ],
   }),
   buildCatalogSystem({
@@ -258,12 +241,7 @@ export const buildSystemCatalog = () => [
     thumbnailsRepo: 'Sony - PlayStation 4',
     defaultEmulator: 'shadps4',
     emulators: [
-      {
-        id: 'shadps4',
-        name: 'shadPS4',
-        exe: 'cores/ps4/shadps4/shadPS4.exe',
-        args: '-g "{rom}" -f true',
-      },
+      { id: 'shadps4', name: 'shadPS4', exe: 'cores/ps4/shadps4/shadps4-qt', args: '-g "{rom}" -f true' },
     ],
   }),
 ];

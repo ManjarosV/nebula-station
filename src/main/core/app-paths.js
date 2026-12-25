@@ -12,7 +12,7 @@ const SOURCE_ROOT_DIR = path.resolve(
 
 let appPaths = null;
 
-const findPortableRootDir = (startDir) => {
+export const findPortableRootDir = (startDir) => {
   let currentDir = startDir;
   for (let depth = 0; depth < ROOT_SEARCH_DEPTH; depth += 1) {
     if (fs.existsSync(path.join(currentDir, PORTABLE_MARKER_FILE))) return currentDir;

@@ -3,13 +3,13 @@ export const FILE_BROWSER_PAGE_SIZE = 300;
 const START_PLACE_MATCHERS = {
   dir: (place) => place.kind === 'base' && /ROMs/.test(place.label),
   image: (place) => place.label === 'Imagens',
-  exe: (place) => place.kind === 'games',
+  exe: (place) => place.kind === 'user' || place.kind === 'games' || place.kind === 'base',
 };
 
 const DEFAULT_TITLES = {
   dir: 'Escolha a pasta',
   image: 'Escolha a imagem',
-  exe: 'Escolha o executável do jogo',
+  exe: 'Escolha o arquivo do jogo (AppImage, bin?rio, .sh...)',
 };
 
 const EMPTY_MESSAGES = {
@@ -18,7 +18,7 @@ const EMPTY_MESSAGES = {
 };
 
 const FILE_WORDS = {
-  exe: ['executável', 'executáveis'],
+  exe: ['arquivo', 'arquivos'],
   image: ['imagem', 'imagens'],
 };
 
@@ -44,7 +44,7 @@ export const findStartPath = ({ mode, start, places }) =>
 export const findDefaultTitle = (mode) => DEFAULT_TITLES[mode];
 
 export const findEmptyMessage = (mode) =>
-  EMPTY_MESSAGES[mode] || 'Nenhuma pasta ou executável aqui.';
+  EMPTY_MESSAGES[mode] || 'Nenhuma pasta ou arquivo aqui.';
 
 export const formatEntryCount = (mode, entries) => {
   const fileCount = entries.filter((entry) => entry.type !== 'dir').length;
@@ -56,18 +56,18 @@ export const formatEntryCount = (mode, entries) => {
 
 export const buildNativePickerOptions = (mode, dir) => ({
   kind: mode === 'dir' ? 'folder' : 'file',
-  title: NATIVE_PICKER_TITLES[mode] || 'Executável do jogo',
+  title: NATIVE_PICKER_TITLES[mode] || 'Arquivo do jogo',
   defaultPath: dir,
   filters:
     mode === 'image'
       ? [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
-      : [{ name: 'Executáveis', extensions: ['exe'] }],
+      : [{ name: 'Arquivos de jogo (Linux)', extensions: ['AppImage','appimage','sh','run','bin','x86_64','x86','desktop','exe'] }],
 });
 
 export const listFileBrowserHints = (mode) => [
   ['a', 'Abrir'],
   ['b', 'Voltar'],
   ...(mode === 'dir' ? [['y', 'Usar esta pasta']] : []),
-  ['x', 'Explorer do Windows'],
+  ['x', 'Gerenciador de arquivos'],
   ['lb+rb', 'Locais / lista'],
 ];

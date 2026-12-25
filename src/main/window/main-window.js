@@ -8,6 +8,7 @@ import {
   MAX_WINDOW_WIDTH,
   WINDOW_BACKGROUND_COLOR,
 } from '../constants/app.js';
+import { windowOptions, isWindows } from '../../platform/index.js';
 
 const SOURCE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -65,15 +66,15 @@ const handleWindowKeys = (window) => (event, input) => {
 
 export const createMainWindow = ({ isFullscreen, onHidden }) => {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-  const window = new BrowserWindow({
+  const iconName = isWindows ? 'ps5-interface-icon.ico' : 'ps5-interface-icon.png';
+  const window = new BrowserWindow(windowOptions({
     width: Math.min(MAX_WINDOW_WIDTH, width),
     height: Math.min(MAX_WINDOW_HEIGHT, height),
     fullscreen: isFullscreen,
-    frame: false,
     show: false,
     backgroundColor: WINDOW_BACKGROUND_COLOR,
     title: APP_TITLE,
-    icon: path.join(SOURCE_DIR, 'ps5-interface-icon.ico'),
+    icon: path.join(SOURCE_DIR, iconName),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(SOURCE_DIR, 'preload.cjs'),
@@ -82,7 +83,7 @@ export const createMainWindow = ({ isFullscreen, onHidden }) => {
       backgroundThrottling: false,
       autoplayPolicy: 'no-user-gesture-required',
     },
-  });
+  }));
   window.once('ready-to-show', () => window.show());
   window.on('hide', onHidden);
   window.on('minimize', onHidden);

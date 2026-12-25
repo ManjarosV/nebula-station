@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   FILE_BROWSER_EXE_PATTERN,
@@ -10,12 +11,14 @@ import {
 import { MESSAGES } from '../constants/messages.js';
 import { getBaseDir, resolveConfigPath } from '../core/config-store.js';
 import { countFolderFiles, rankSystemsForFolder } from './system-detection.js';
+import { isWindows as IS_WINDOWS } from '../../platform/index.js';
 
 const FIRST_DRIVE_CODE = 67;
 const LAST_DRIVE_CODE = 90;
 const STEAM_LIBRARY_PATH = /"path"\s+"([^"]+)"/g;
 const ACCESS_DENIED_CODES = new Set(['EPERM', 'EACCES']);
 const fileNameCollator = new Intl.Collator(TITLE_LOCALE, { numeric: true, sensitivity: 'base' });
+const LINUX_GAME_FILE_PATTERN = /\.(appimage|sh|x86_64|x86|bin|run|AppImage|desktop|exe)$/i;
 
 const isDirectory = (candidatePath) => {
   try {
@@ -83,6 +86,9 @@ export const listFilePlaces = ({ readAppPath, environment = process.env }) => {
     if (placePath && isDirectory(placePath) && !isDuplicate)
       places.push({ kind, label, path: placePath });
   };
+
+  const home = readUserFolder(readAppPath, 'home') || os.homedir();
+  addPlace('user', MESSAGES.placeHome, home);
   for (const [label, key] of [
     [MESSAGES.placeDesktop, 'desktop'],
     [MESSAGES.placeDownloads, 'downloads'],
@@ -91,21 +97,36 @@ export const listFilePlaces = ({ readAppPath, environment = process.env }) => {
   ]) {
     addPlace('user', label, readUserFolder(readAppPath, key));
   }
+
   addPlace('base', MESSAGES.placeBaseDir, getBaseDir());
   addPlace('base', MESSAGES.placeRoms, path.join(getBaseDir(), 'roms'));
-  const drives = listDrives();
-  const programFiles = environment.ProgramFiles || 'C:\\Program Files';
-  const programFilesX86 = environment['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-  for (const [label, libraryPath] of buildGameLibraryPlaces({
-    programFiles,
-    programFilesX86,
-    drives,
-  })) {
-    addPlace('games', MESSAGES.placeGameLibrary(label, libraryPath.slice(0, 2)), libraryPath);
+
+  if (IS_WINDOWS) {
+    const drives = listDrives();
+    const programFiles = environment.ProgramFiles || 'C:\\Program Files';
+    const programFilesX86 = environment['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    for (const [label, libraryPath] of buildGameLibraryPlaces({ programFiles, programFilesX86, drives })) {
+      addPlace('games', MESSAGES.placeGameLibrary(label, libraryPath.slice(0, 2)), libraryPath);
+    }
+    addPlace('system', MESSAGES.placeProgramFiles, programFiles);
+    addPlace('system', MESSAGES.placeProgramFilesX86, programFilesX86);
+    for (const drive of drives) addPlace('drive', MESSAGES.placeDrive(drive.slice(0, 2)), drive);
+    return places;
   }
-  addPlace('system', MESSAGES.placeProgramFiles, programFiles);
-  addPlace('system', MESSAGES.placeProgramFilesX86, programFilesX86);
-  for (const drive of drives) addPlace('drive', MESSAGES.placeDrive(drive.slice(0, 2)), drive);
+
+  // Linux: prefer the user's home and common game locations
+  const steamRoots = [
+    path.join(home, '.local', 'share', 'Steam', 'steamapps', 'common'),
+    path.join(home, '.steam', 'steam', 'steamapps', 'common'),
+    path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam', 'steamapps', 'common'),
+  ];
+  for (const steam of steamRoots) addPlace('games', 'Steam', steam);
+  for (const name of ['Games', 'Jogos', '.local/share/applications', 'Applications']) {
+    addPlace(name.includes('applications') ? 'system' : 'games', name.startsWith('.') ? 'Aplicativos (usuário)' : name, path.join(home, name));
+  }
+  addPlace('system', '/usr/local/games', '/usr/local/games');
+  addPlace('system', '/usr/games', '/usr/games');
+  addPlace('system', '/opt', '/opt');
   return places;
 };
 
@@ -114,9 +135,18 @@ const findParentDir = (dir) => {
   return parentDir === dir ? null : parentDir;
 };
 
-const isListedFile = (fileName, mode) =>
-  (mode === 'exe' && FILE_BROWSER_EXE_PATTERN.test(fileName)) ||
-  (mode === 'image' && FILE_BROWSER_IMAGE_PATTERN.test(fileName));
+const isExecutableOnLinux = (fullPath, fileName) => {
+  if (LINUX_GAME_FILE_PATTERN.test(fileName)) return true;
+  if (path.extname(fileName)) return false;
+  try { return Boolean(fs.statSync(fullPath).mode & 0o111); } catch { return false; }
+};
+
+const isListedFile = (fileName, mode, fullPath) => {
+  if (mode === 'image') return FILE_BROWSER_IMAGE_PATTERN.test(fileName);
+  if (mode !== 'exe') return false;
+  if (IS_WINDOWS) return FILE_BROWSER_EXE_PATTERN.test(fileName);
+  return isExecutableOnLinux(fullPath, fileName);
+};
 
 const readFileSizeOrZero = (file) => {
   try {
@@ -156,11 +186,12 @@ export const listFolderEntries = async (dir, mode = 'exe') => {
       entries.push({ name: entry.name, type: 'dir' });
       continue;
     }
-    if (isListedFile(entry.name, mode)) {
+    const entryPath = path.join(fullPath, entry.name);
+    if (isListedFile(entry.name, mode, entryPath)) {
       entries.push({
         name: entry.name,
         type: mode === 'image' ? 'img' : 'exe',
-        size: readFileSizeOrZero(path.join(fullPath, entry.name)),
+        size: readFileSizeOrZero(entryPath),
       });
     }
   }

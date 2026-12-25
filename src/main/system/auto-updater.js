@@ -1,6 +1,7 @@
-﻿import { app, ipcMain, shell } from 'electron';
+﻿import { app, ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openExternal } from '../../platform/index.js';
 
 const RELEASE_URL = 'https://github.com/ManjarosV/nebula-station/releases/latest';
 
@@ -113,7 +114,7 @@ const registerIpc = (send) => {
 
   ipcMain.handle('update:open-release', async () => {
     const url = typeof state.releaseUrl === 'string' && state.releaseUrl ? state.releaseUrl : RELEASE_URL;
-    await shell.openExternal(url);
+    await openExternal(url);
     return true;
   });
 };

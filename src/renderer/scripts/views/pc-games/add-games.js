@@ -73,7 +73,7 @@ export const openAddGamesMenu = async () => {
     title: 'Adicionar',
     sub: 'Escolha o que você quer colocar no launcher.',
     items: [
-      { label: 'Jogo de PC (executável .exe)', icon: ICONS.gamepad, value: 'pc' },
+      { label: 'Jogo de PC (Linux) - selecionar arquivo/AppImage', icon: ICONS.gamepad, value: 'pc' },
       { label: 'Pasta de ROMs (emuladores)', icon: ICONS.folder, value: 'roms' },
     ],
   });

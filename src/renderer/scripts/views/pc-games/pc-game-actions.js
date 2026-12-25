@@ -19,7 +19,7 @@ const focusGameOnHome = (gameId) => {
 export const addPcGame = async () => {
   const exe = await runCommand('openFileBrowser', {
     mode: 'exe',
-    title: 'Escolha o executável do jogo',
+    title: 'Escolha o arquivo do jogo (AppImage, binário, .sh...)',
   });
   if (!exe) return;
   const info = await invokeMain('pcgames:info', exe);
@@ -110,12 +110,12 @@ const renamePcGame = async (game) => {
 const replacePcGameExe = async (game) => {
   const exe = await runCommand('openFileBrowser', {
     mode: 'exe',
-    title: `Novo executável de “${game.title}”`,
+    title: `Novo arquivo do jogo "${game.title}"`,
   });
   if (!exe) return false;
   await invokeMain('pcgames:update', game.id, { exe });
   await createPcCover(game.id);
-  showToast('Executável trocado', game.title, { kind: 'pcAdd', image: game.cover });
+  showToast('Arquivo do jogo atualizado', game.title, { kind: 'pcAdd', image: game.cover });
   return true;
 };
 

@@ -6,7 +6,7 @@ import { buildNewSystem, countGamesBySystem } from '../settings-helpers.js';
 
 const describeSystem = (system, gameCount) => {
   const emulators = system.native
-    ? 'executáveis do Windows'
+    ? 'arquivos/jogos de PC (Linux)'
     : system.emulators.map((emulator) => emulator.name).join(', ') || 'sem emulador';
   const disabled = system.enabled === false ? ' · desativado' : '';
   return `${system.shortName} · ${gameCount} jogos · ${emulators}${disabled}`;

@@ -25,6 +25,18 @@ export const buildCacheKey = (prefix, context = {}) => {
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const runWithTimeout = async (work, ms, label) => {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timeout:${label}:${ms}ms`)), ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(work), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const createShaderPreparation = ({
   storage = null,
   now = () => Date.now(),
@@ -32,6 +44,7 @@ export const createShaderPreparation = ({
   cachePrefix = 'ps5es:prep:v1',
   progressDelayMs = 900,
   minDurationMs = 0,
+  taskTimeoutMs = 4000,
   tasks = [],
   onProgress = () => {},
 } = {}) => {
@@ -127,14 +140,18 @@ export const createShaderPreparation = ({
         continue;
       }
       try {
-        await task.run(context, { isCancelled: () => cancelled, delay });
+        await runWithTimeout(
+          () => task.run(context, { isCancelled: () => cancelled, delay }),
+          taskTimeoutMs,
+          task.id,
+        );
         if (cancelled) break;
         completed += 1;
       } catch (error) {
         errors.push({ id: task.id, label: task.label || task.id, message: String(error?.message ?? error) });
-        if (task.fallback) {
+        if (task.fallback && !cancelled) {
           try {
-            await task.fallback(context);
+            await runWithTimeout(() => task.fallback(context), Math.min(1500, taskTimeoutMs), `${task.id}:fallback`);
           } catch (fallbackError) {
             errors.push({
               id: `${task.id}:fallback`,
@@ -147,7 +164,11 @@ export const createShaderPreparation = ({
         completed += 1;
       }
       emit();
-      await delay(0);
+      try {
+        await delay(0);
+      } catch {
+        // ignore delay errors
+      }
     }
 
     if (!cancelled) {

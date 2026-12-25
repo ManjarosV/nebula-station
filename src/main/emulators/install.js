@@ -31,8 +31,73 @@ const removeTemporaryPath = (targetPath) =>
     .rm(targetPath, { recursive: true, force: true })
     .catch((error) => console.error('Failed to remove temporary path', targetPath, error));
 
-const resolveSevenZipPath = () =>
-  sevenZipBinary.path7za.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+const resolveSevenZipPath = () => {
+  const bundled = sevenZipBinary?.path7za;
+  if (!bundled) return null;
+  const unpacked = bundled.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+  // prefer unpacked (AppImage/asar) then original
+  if (unpacked && fs.existsSync(unpacked)) return unpacked;
+  if (fs.existsSync(bundled)) return bundled;
+  return unpacked || bundled;
+};
+
+const runExtractor = (cmd, args) =>
+  new Promise((resolve, reject) => {
+    execFile(cmd, args, { windowsHide: true, maxBuffer: EXTRACT_MAX_BUFFER_BYTES }, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+
+const extractArchive = async (archive, targetDir) => {
+  const ext = path.extname(String(archive || '')).toLowerCase();
+  // Single-file Linux binaries/AppImages: place directly in target dir
+  if (process.platform !== 'win32' && ['.appimage', ''].includes(ext)) {
+    const name = path.basename(archive);
+    const out = path.join(targetDir, name);
+    await fsPromises.copyFile(archive, out);
+    try { await fsPromises.chmod(out, 0o755); } catch {}
+    return;
+  }
+  const candidates = [];
+  const bundled7z = resolveSevenZipPath();
+  if (bundled7z) candidates.push({ cmd: bundled7z, args: ['x', '-y', `-o${targetDir}`, archive] });
+  if (process.platform !== 'win32') {
+    for (const cmd of ['7z', '7zz', '7za', '7zzs']) candidates.push({ cmd, args: ['x', '-y', `-o${targetDir}`, archive] });
+    if (ext === '.zip') {
+      candidates.push({ cmd: 'unzip', args: ['-o', '-q', archive, '-d', targetDir] });
+      candidates.push({ cmd: 'bsdtar', args: ['-xf', archive, '-C', targetDir] });
+    } else {
+      candidates.push({ cmd: 'bsdtar', args: ['-xf', archive, '-C', targetDir] });
+      candidates.push({ cmd: 'tar', args: ['-xf', archive, '-C', targetDir] });
+    }
+  }
+  let lastError = null;
+  for (const c of candidates) {
+    try {
+      await runExtractor(c.cmd, c.args);
+      return;
+    } catch (error) {
+      lastError = error;
+      const msg = String(error?.message || error || '');
+      const code = error?.code;
+      const recoverable = code === 'ENOENT' || code === 'EACCES' || /ENOENT|EACCES|not found/i.test(msg);
+      if (!recoverable && c === candidates[candidates.length - 1]) break;
+    }
+  }
+  // Last resort on Linux: if it's an executable-like payload, copy it in
+  if (process.platform !== 'win32') {
+    try {
+      const name = path.basename(archive).replace(/\.(tar\.gz|tar\.xz|tgz|txz)$/i, '') || 'emulator.bin';
+      const out = path.join(targetDir, name);
+      await fsPromises.copyFile(archive, out);
+      try { await fsPromises.chmod(out, 0o755); } catch {}
+      return;
+    } catch {}
+  }
+  const hint = process.platform !== 'win32' ? ' (instale p7zip/7zip, unzip ou bsdtar)' : '';
+  throw new Error(MESSAGES.extractFailed((lastError?.message || String(lastError || 'unknown error')) + hint), { cause: lastError });
+};
 
 const downloadFile = async (url, targetFile, onProgress) => {
   const response = await fetch(url, { headers: HTTP_HEADERS, redirect: 'follow' });
@@ -56,18 +121,7 @@ const downloadFile = async (url, targetFile, onProgress) => {
   }
 };
 
-const extractArchive = (archive, targetDir) =>
-  new Promise((resolve, reject) => {
-    execFile(
-      resolveSevenZipPath(),
-      ['x', '-y', `-o${targetDir}`, archive],
-      { windowsHide: true, maxBuffer: EXTRACT_MAX_BUFFER_BYTES },
-      (error) =>
-        error
-          ? reject(new Error(MESSAGES.extractFailed(error.message), { cause: error }))
-          : resolve(),
-    );
-  });
+
 
 const ensurePortableMarkers = (targetDir, markers) => {
   for (const marker of markers) {
@@ -170,6 +224,10 @@ const runInstall = async ({
     }
     const exeName = path.basename(packagedExe);
     const portableExePath = toPortablePath(path.join(targetDir, exeName));
+    if (process.platform !== 'win32') {
+      const finalExe = path.join(targetDir, exeName);
+      try { fs.chmodSync(finalExe, 0o755); } catch {}
+    }
     if (portableExePath !== emulator.exe)
       saveEmulatorExecutable(systemId, emulatorId, portableExePath);
     writeInstallRecord({ targetDir, download, source, exeName });

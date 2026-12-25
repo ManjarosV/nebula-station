@@ -6,7 +6,7 @@ import { mapGamesWithArt, saveGameBackground, saveGameCover } from '../library/g
 
 export const registerLibraryIpc = (context) => {
     const rescanAll = async () => {
-    const before = new Set(((await context.readLibraryCached()) || []).map((g) => g.id));
+    const before = new Set(((await context.getLibrary()) || []).map((g) => g.id));
     // Detecta novos jogos de PC (Steam/launchers/atalhos) antes de reescanear ROMs.
     // Falha isolada: ROMs ainda são escaneadas mesmo se a detecção de PC falhar.
     try {

@@ -32,7 +32,7 @@ const buildOptionItems = (game) => {
     { label: 'Trocar miniaturas (SteamGridDB)', icon: ICONS.image, value: 'thumbs' },
     { label: 'Trocar ícone/capa (arquivo...)', icon: ICONS.image, value: 'coverManual' },
     { label: 'Trocar plano de fundo (arquivo...)', icon: ICONS.image, value: 'backgroundManual' },
-    { label: 'Trocar executável (.exe)', icon: ICONS.folder, value: 'exe' },
+    { label: 'Trocar arquivo do jogo', icon: ICONS.folder, value: 'exe' },
     { label: 'Abrir pasta do jogo', icon: ICONS.folder, value: 'folder' },
     { label: 'Informações', icon: ICONS.info, value: 'info' },
     { label: 'Remover do launcher', icon: ICONS.trash, value: 'remove' },
@@ -84,7 +84,7 @@ const OPTION_HANDLERS = {
 export const openPcGameOptions = async (game) => {
   const choice = await openMenu({
     title: game.title,
-    sub: `PC (Windows) • ${game.path}`,
+    sub: `PC (Linux) · ${game.path}`,
     items: buildOptionItems(game),
   });
   if (!choice) return;
