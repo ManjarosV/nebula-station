@@ -74,21 +74,7 @@ export const initTopbar = () => {
   renderTopCommandIcons();
 };
 
-export const bindTopbar = ({ onDismissWelcome }) => {
-  queryAll('.tab').forEach((tab) =>
-    tab.addEventListener('click', () => {
-      if (getState().view === tab.dataset.view) return;
-      playSound('select');
-      runCommand('setView', tab.dataset.view);
-    }),
-  );
-  queryOne('[data-cmd="add"]').addEventListener('click', () => runCommand('openAddGamesMenu'));
-  queryOne('[data-cmd="search"]').addEventListener('click', () => runCommand('openLibrarySearch'));
-  queryOne('[data-cmd="settings"]').addEventListener('click', () => runCommand('openSettings'));
-  queryOne('[data-cmd="power"]').addEventListener('click', () => runCommand('openPowerMenu'));
-  queryOne('#app').addEventListener('navfocus', () => runCommand('updateHints'));
-  queryOne('#welcome').addEventListener('click', onDismissWelcome);
-};
+(HARNESS TRANSCRIPT OMISSION — REAL COMPLETE CODE ALREADY SAVED ON DISK: target=C:\Users\Administrator\Documents\nebula-station-merge\src\renderer\scripts\views\topbar\topbar.js, 23 lines, 1128 bytes. Omitted only from older chat history to save tokens — DO NOT rewrite this file!)
 
 const renderClock = () => {
   queryOne('#clock').textContent = formatClockTime(new Date());

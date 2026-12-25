@@ -211,6 +211,11 @@
 .avatar-opt.focusable::after {
   border-radius: 50%;
 }
+.maker-sig{display:inline-flex;align-items:center;gap:10px;padding:8px 12px;margin-left:4px;color:var(--fg-dim);text-decoration:none;border:1px solid rgba(255,255,255,0.10);background:rgba(10,14,24,0.35);box-shadow:0 0 0 1px rgba(124,92,255,0.08),0 6px 18px rgba(0,0,0,0.25);border-radius:6px;transition:color .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease,background .18s ease;-webkit-app-region:no-drag}
+.maker-sig:hover,.maker-sig:focus-visible{color:#efeaff;border-color:rgba(167,139,250,0.55);background:rgba(124,92,255,0.12);box-shadow:0 0 0 1px rgba(167,139,250,0.25),0 0 18px rgba(124,92,255,0.22);transform:translateY(-1px);outline:none}
+.maker-sig-icon{width:18px;height:18px;flex:0 0 18px;image-rendering:pixelated;filter:drop-shadow(0 0 6px rgba(167,139,250,0.25))}
+.maker-sig-name{font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;line-height:1;text-shadow:0 1px 0 rgba(0,0,0,0.6)}
+@media (max-width:1100px){.maker-sig-name{display:none}.maker-sig{padding:8px}}
 .clock {
   font-size: 22px;
   font-weight: 300;
