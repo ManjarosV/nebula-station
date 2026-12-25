@@ -357,16 +357,21 @@ export const createBootOrchestrator = ({
   const prepareGraphics = () => startPreparation();
 
   const waitForPreparation = async () => {
-    /* Never let a stuck task hold the console forever, but respect the full
-       preparation window (including the shader settling time) when it is healthy. */
-    const deadline = monotonic() + 12000;
-    while (preparation.progress().state === PREP_STATE.RUNNING) {
-      setProgressPanel();
-      if (monotonic() >= deadline) {
-        preparation.cancel?.();
-        break;
+    /* Never let a stuck task hold the console forever. */
+    const deadline = monotonic() + 8000;
+    try {
+      while (preparation.progress().state === PREP_STATE.RUNNING) {
+        setProgressPanel();
+        if (monotonic() >= deadline) {
+          console.warn('[boot] preparation timeout, continuing');
+          try { preparation.cancel?.(); } catch { /* ignore */ }
+          break;
+        }
+        await wait(reducedMotion() ? 20 : 50);
       }
-      await wait(reducedMotion() ? 20 : 50);
+    } catch (err) {
+      console.warn('[boot] preparation wait failed, continuing:', err);
+      try { preparation.cancel?.(); } catch { /* ignore */ }
     }
     setProgressPanel();
   };
@@ -390,13 +395,23 @@ export const createBootOrchestrator = ({
     }
     updateState({ isBooting: false });
     playCue('sessionReady');
+    // Hard guarantee: never leave boot overlays stuck on purple screen.
+    const forceHideBoot = () => { hide('#session-intro'); hide('#first-run-intro'); hide('#prep-panel'); };
+    setTimeout(forceHideBoot, 1200);
+    setTimeout(forceHideBoot, 4000);
     const state = getState();
     if (state.config?.showWelcome || state.consoleMode) {
       updateState({ isWelcomeVisible: true });
-      welcomeReadyHandler();
+      try { welcomeReadyHandler(); } catch (e) { console.warn('[boot] welcomeReady failed', e); }
       show('#welcome');
       hide('#prep-panel');
       void fadeOutScene('#session-intro', 900);
+      // If welcome is not actually visible/actionable, don't trap the user.
+      setTimeout(() => {
+        const welcome = el('#welcome');
+        const visible = welcome && !welcome.classList.contains('hidden');
+        if (!visible) enterLibrary({ fadeBoot: false });
+      }, 1200);
       announce('Sessão pronta. Clique, pressione qualquer tecla ou use o botão de sistema para continuar.');
     } else {
       hide('#prep-panel');
@@ -406,20 +421,28 @@ export const createBootOrchestrator = ({
 
   const enterLibrary = ({ fadeBoot = false } = {}) => {
     const current = machine.state();
-    if (current !== S.USER_SESSION_READY && current !== S.HOME_TRANSITION) return;
-    machine.send('ENTER');
-    updateState({ isWelcomeVisible: false });
-    runCommand('focusFirstHomeGame');
-    runCommand('layoutHome', true);
-    runCommand('updateHomeHero', true);
+    if (current === S.USER_SESSION_READY || current === S.HOME_TRANSITION) {
+      machine.send('ENTER');
+    } else if (current !== S.GAME_LIBRARY && current !== S.IN_GAME && current !== S.OFF && current !== S.RESTING) {
+      console.warn('[boot] enterLibrary forcing from unexpected state:', current);
+      try { machine.reset(S.GAME_LIBRARY); } catch { /* ignore */ }
+    }
+    updateState({ isWelcomeVisible: false, isBooting: false });
+    hide('#prep-panel');
+    hide('#wake-intro');
+    if (fadeBoot) void fadeOutScene('#session-intro', 900);
+    else hide('#session-intro');
+    // hard guarantee: never leave boot overlay stuck
+    setTimeout(() => { hide('#session-intro'); hide('#first-run-intro'); hide('#prep-panel'); }, 1200);
+    try { runCommand('focusFirstHomeGame'); } catch (e) { console.warn('[boot] focusFirstHomeGame failed', e); }
+    try { runCommand('layoutHome', true); } catch (e) { console.warn('[boot] layoutHome failed', e); }
+    try { runCommand('updateHomeHero', true); } catch (e) { console.warn('[boot] updateHomeHero failed', e); }
     document.body.classList.remove('home-enter');
     void el('#app')?.offsetWidth;
     document.body.classList.add('home-enter');
-    if (fadeBoot) void fadeOutScene('#session-intro', 900);
-    else hide('#session-intro');
     setTimeout(() => document.body.classList.remove('home-enter'), duration(2600));
     announce('Biblioteca de jogos pronta.');
-    setTimeout(() => libraryReadyHandler(), 10);
+    setTimeout(() => { try { libraryReadyHandler(); } catch (e) { console.warn('[boot] libraryReady failed', e); } }, 10);
   };
 
   const runFirstRunIntro = async () => {
@@ -460,6 +483,10 @@ export const createBootOrchestrator = ({
         return;
       }
       introResolve = resolve;
+      // Auto-continue so the boot never appears "stuck" if input/focus is weird.
+      setTimeout(() => {
+        if (introResolve === resolve) { introResolve = null; resolve(); }
+      }, 8000);
     });
     introResolve = null;
     el('#first-run-intro')?.classList.add('leaving');
@@ -495,233 +522,60 @@ export const createBootOrchestrator = ({
     restartSessionMark();
     if (machine.state() === S.RESTING) machine.send('WAKE');
     else if (machine.state() === S.OFF) machine.send('BOOT');
-    if (wake) {
-      phase('#session-intro', 'wake');
-      playCue('sessionReady');
-      prepareGraphics();
-      await frameSequence({
-        ms: Math.min(500, Math.max(160, config.wakeDurationMs ?? 260)),
-        onFrame: (progress) => {
-          el('#session-intro')?.style.setProperty('--boot', String(easeInOutCubic(progress)));
-        },
-      });
-      if (!machine.send('INTRO_DONE')) return;
-      machine.send('INIT_DONE');
-    } else {
-      phase('#session-intro', 'enter');
+
+    /* Absolute safety: never leave the user stuck on the purple boot screen. */
+    const safety = setTimeout(() => {
+      try {
+        console.warn('[boot] safety fallback: forcing library');
+        if (machine.state() !== S.GAME_LIBRARY && machine.state() !== S.IN_GAME) {
+          try { preparation.cancel?.(); } catch { /* ignore */ }
+          const st = machine.state();
+          if (st === S.OFF) machine.send('BOOT');
+          if (machine.state() === S.BOOT_INTRO) machine.send('BOOT_DONE');
+          if (machine.state() === S.SYSTEM_INITIALIZING) machine.send('INIT_DONE');
+          if (machine.state() === S.SHADER_PREPARATION) machine.send('PREP_DONE');
+          if (machine.state() === S.USER_SESSION_READY) machine.send('ENTER');
+          if (machine.state() !== S.GAME_LIBRARY && machine.state() !== S.IN_GAME) machine.reset(S.GAME_LIBRARY);
+        }
+        forceHideBoot();
+      } catch (e) { console.warn('[boot] safety fallback failed', e); }
+    }, 8000);
+
+    try {
+      if (wake) {
+        phase('#session-intro', 'wake');
+        playCue('sessionReady');
+        prepareGraphics();
+        await frameSequence({ ms: 1200, onFrame: (progress) => setProgress('#session-progress', progress) });
+        if (machine.state() === S.WAKE_INTRO) machine.send('WAKE_DONE');
+        return finishBoot();
+      }
+      phase('#session-intro', 'intro');
       playCue('boot');
-      prepareGraphics();
-      await frameSequence({
-        ms: Math.min(3000, Math.max(1500, config.bootDurationMs ?? 1800)),
-        onFrame: (progress) => {
-          el('#session-intro')?.style.setProperty('--boot', String(easeInOutCubic(progress)));
-        },
-      });
+      announce('Inicializando Nebula Station.');
+      await frameSequence({ ms: 1800, onFrame: (progress) => setProgress('#session-progress', progress) });
+      if (machine.state() === S.BOOT_INTRO) machine.send('BOOT_DONE');
       phase('#session-intro', 'initializing');
-      if (!machine.send('INTRO_DONE')) return;
-      machine.send('INIT_DONE');
+      setPhaseLabel('Sistema', 'Inicializando');
+      await frameSequence({ ms: 900, onFrame: (progress) => setProgress('#session-progress', progress) });
+      if (machine.state() === S.SYSTEM_INITIALIZING) machine.send('INIT_DONE');
+      await prepareGraphics();
+      await waitForPreparation();
+      return finishBoot();
+    } catch (err) {
+      console.warn('[boot] normal boot failed, forcing finish:', err);
+      try {
+        const st = machine.state();
+        if (st === S.OFF) machine.send('BOOT');
+        if (machine.state() === S.BOOT_INTRO) machine.send('BOOT_DONE');
+        if (machine.state() === S.SYSTEM_INITIALIZING) machine.send('INIT_DONE');
+        if (machine.state() === S.SHADER_PREPARATION) machine.send('PREP_DONE');
+        if (machine.state() === S.USER_SESSION_READY) machine.send('ENTER');
+      } catch {}
+      return finishBoot();
+    } finally {
+      clearTimeout(safety);
     }
-    machine.setCritical(true);
-    await waitForPreparation();
-    machine.setCritical(false);
-    await finishBoot();
-  };
-
-  const dismissWelcome = () => {
-    if (welcomeDismissing) return true;
-    if (machine.state() !== S.USER_SESSION_READY) return false;
-    if (!getState().isWelcomeVisible) {
-      enterLibrary();
-      return true;
-    }
-    welcomeDismissing = true;
-    updateState({ isWelcomeVisible: false });
-    playCue('select');
-    triggerScreenBurst();
-    const welcome = el('#welcome');
-    welcome?.classList.add('leaving');
-    /* Build the home row underneath the profile so the reveal never snaps. */
-    enterLibrary();
-    setTimeout(() => {
-      welcome?.classList.add('out');
-      welcome?.classList.remove('leaving');
-    }, duration(180));
-    setTimeout(() => {
-      welcome?.classList.add('hidden');
-      welcome?.classList.remove('out');
-      welcomeDismissing = false;
-    }, duration(1280));
-    return true;
-  };
-
-  const leaveOverlayForPanel = () => {
-    updateState({ isOverlayOpen: false });
-    void closeControlCenterVisual();
-  };
-
-  const overlayActions = [
-    ['resume', 'Retomar jogo', () => resumeFromOverlay({ notifyMain: true })],
-    ['library', 'Biblioteca', () => goHomeFromOverlay()],
-    ['settings', 'Configurações', () => {
-      leaveOverlayForPanel();
-      runCommand('openSettings');
-    }],
-    ['controls', 'Controles', () => {
-      leaveOverlayForPanel();
-      runCommand('openSettings', 'controls');
-    }],
-    ['savestate', 'Salvar estado', () => showToast(
-      'Salvar estado indisponível',
-      'Este emulador não expõe salvamento rápido para esta sessão.',
-      { kind: 'info' },
-    )],
-    ['exit', 'Sair do jogo', () => exitGameFromOverlay()],
-    ['power', 'Energia', () => runCommand('openPowerMenu')],
-  ];
-
-  const bindOverlayActions = () => {
-    const panel = el('#control-center-overlay');
-    if (!panel || panel.dataset.bound) return;
-    panel.dataset.bound = 'true';
-    panel.querySelectorAll('[data-cca]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const action = overlayActions.find(([name]) => name === button.dataset.cca);
-        action?.[2]();
-      });
-    });
-  };
-
-  const controlOverlayActive = () =>
-    machine.state() === S.CONTROL_CENTER_OPENING || machine.state() === S.CONTROL_CENTER_OVERLAY;
-
-  const revealControlCenter = () => {
-    /* The launch handoff veil sits above the control center; reveal the shell. */
-    hideConsoleTransition();
-    updateState({ isOverlayOpen: true });
-    bindOverlayActions();
-    const overlay = el('#control-center-overlay');
-    show('#control-center-overlay');
-    void overlay?.offsetWidth;
-    overlay?.classList.add('active');
-    playCue('overlayOpen');
-    const first = el('#control-center-overlay [data-cca="resume"]');
-    if (first) focusElement(first, { silent: true, noScroll: true });
-    announce('Centro de controle aberto. Retomar jogo selecionado.');
-  };
-
-  const openControlCenter = () => {
-    if (!controlOverlayActive() && !machine.send('PS_SHORT')) return false;
-    /* Repeated PS presses must never replay a queued resume after this open. */
-    machine.clearPending();
-    revealControlCenter();
-    if (machine.state() === S.CONTROL_CENTER_OPENING) machine.send('OPENED');
-    machine.clearPending();
-    return true;
-  };
-
-  const closeControlCenterVisual = async ({ immediate = false } = {}) => {
-    const overlay = el('#control-center-overlay');
-    overlay?.classList.remove('active');
-    if (immediate) {
-      hide('#control-center-overlay');
-      return;
-    }
-    await wait(duration(150));
-    hide('#control-center-overlay');
-  };
-
-  const resumeFromOverlay = ({ notifyMain = false } = {}) => {
-    const state = machine.state();
-    const alreadyResumed = state === S.GAME_RESUME || state === S.IN_GAME;
-    if (
-      !alreadyResumed &&
-      state !== S.CONTROL_CENTER_OVERLAY &&
-      state !== S.CONTROL_CENTER_OPENING
-    ) {
-      return false;
-    }
-    machine.clearPending();
-    if (!alreadyResumed) {
-      machine.send(state === S.CONTROL_CENTER_OPENING ? 'CANCEL' : 'PS_SHORT');
-      machine.clearPending();
-    }
-    playCue('overlayClose');
-    updateState({ isOverlayOpen: false });
-    void closeControlCenterVisual({ immediate: alreadyResumed });
-    if (machine.state() === S.GAME_RESUME) {
-      machine.send('RESUMED');
-      machine.clearPending();
-    }
-    if (notifyMain) invokeMain('game:resume');
-    announce('Jogo retomado.');
-    return true;
-  };
-
-  const exitGameFromOverlay = () => {
-    machine.send('GAME_EXIT');
-    playCue('overlayClose');
-    updateState({ isOverlayOpen: false, isGameRunning: false });
-    void closeControlCenterVisual();
-    invokeMain('game:kill');
-    runCommand('refreshHome');
-    announce('Jogo fechado. Biblioteca pronta.');
-  };
-
-  const goHomeFromOverlay = () => {
-    machine.send('HOME');
-    playCue('overlayClose');
-    const overlay = el('#control-center-overlay');
-    overlay?.classList.add('to-library');
-    updateState({ isOverlayOpen: false });
-    runCommand('setView', 'library');
-    setTimeout(() => {
-      void closeControlCenterVisual();
-      overlay?.classList.remove('to-library');
-      invokeMain('game:kill');
-      machine.send('ENTER');
-      runCommand('refreshLibrary');
-      const first = el('.gcard');
-      if (first) focusElement(first, { silent: true, noScroll: true });
-      announce('Biblioteca aberta.');
-    }, duration(220));
-  };
-
-  const handleButton = (button, isRepeat) => {
-    if (isRepeat) return false;
-    if (acknowledgeIntro()) return true;
-    /* A burst of PS presses can leave the flag and the machine out of sync;
-       reconcile here so directional/face buttons never get stranded. */
-    if (machine.state() === S.IN_GAME && getState().isOverlayOpen) {
-      updateState({ isOverlayOpen: false });
-      void closeControlCenterVisual({ immediate: true });
-    } else if (controlOverlayActive() && !getState().isOverlayOpen) {
-      revealControlCenter();
-    }
-    const state = machine.state();
-    const confirm = button === 'a' || button === 'guide';
-    if (state === S.BOOT_INTRO || state === S.WAKE_INTRO || state === S.SYSTEM_INITIALIZING || state === S.SHADER_PREPARATION) {
-      if (confirm || button === 'b') machine.send('SKIP');
-      return true;
-    }
-    if (state === S.USER_SESSION_READY) return dismissWelcome();
-    if (state === S.IN_GAME) {
-      if (button === 'guide') {
-        invokeMain('game:overlay');
-        return true;
-      }
-      return false;
-    }
-    if (state === S.CONTROL_CENTER_OVERLAY || state === S.CONTROL_CENTER_OPENING) {
-      if (button === 'a') {
-        activateFocused();
-        return true;
-      }
-      if (button === 'guide' || button === 'b') {
-        return resumeFromOverlay({ notifyMain: true });
-      }
-      return false;
-    }
-    return false;
   };
 
   const handlePsLong = () => {

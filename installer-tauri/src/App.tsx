@@ -1,34 +1,36 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 type InstallState = 'idle' | 'running' | 'done' | 'error'
 interface ProgressPayload { percent?: number; message?: string; phase?: string }
 interface InstallResult { ok?: boolean; message?: string; installDir?: string }
 
-function getTauriInvoke(): ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | null {
-  const w = window as unknown as { __TAURI__?: { core?: { invoke?: Function }; tauri?: { invoke?: Function }; invoke?: Function } }
-  if (!w.__TAURI__) return null
-  if (w.__TAURI__.core?.invoke) return w.__TAURI__.core.invoke.bind(w.__TAURI__.core)
-  if (w.__TAURI__.tauri?.invoke) return w.__TAURI__.tauri.invoke.bind(w.__TAURI__.tauri)
-  if (w.__TAURI__.invoke) return w.__TAURI__.invoke.bind(w.__TAURI__)
-  return null
-}
 async function tauriInvoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const inv = getTauriInvoke()
-  if (!inv) throw new Error('Tauri runtime indisponível. Abra pelo instalador (não pelo navegador).')
-  return (await inv(cmd, args)) as T
-}
-async function tauriListen<T = unknown>(event: string, handler: (payload: T) => void): Promise<() => void> {
-  const w = window as unknown as { __TAURI__?: { event?: { listen?: Function } } }
-  const listen = w.__TAURI__?.event?.listen
-  if (typeof listen === 'function') {
-    const unlisten = await listen(event, (e: { payload: T }) => handler(e.payload))
-    return typeof unlisten === 'function' ? unlisten : () => {}
-  }
-  return () => {}
+  return await invoke<T>(cmd, args as any)
 }
 
-const APP = { name: 'Nebula Station', version: '0.10.5', defaultInstallDir: 'C:\\NebulaStation' }
+async function tauriListen<T = unknown>(event: string, handler: (payload: T) => void): Promise<() => void> {
+  try {
+    return await listen<T>(event, (e) => handler(e.payload))
+  } catch {
+    return () => {}
+  }
+}
+
+async function closeWindowTauri() {
+  try {
+    await getCurrentWindow().close()
+    return
+  } catch (e) {
+    console.error('close failed', e)
+  }
+  try { window.close() } catch { /* ignore */ }
+}
+
+const APP = { name: 'Nebula Station', version: '1.0.0', defaultInstallDir: '' }
 const PERKS = [
   { k: 'Biblioteca unificada', v: 'PC + ROMs em um só lugar.' },
   { k: 'Visual de console', v: 'Navegação fluida por controle/teclado.' },
@@ -126,7 +128,7 @@ export default function App() {
   const [log, setLog] = useState<string[]>([])
   const [installPathFinal, setInstallPathFinal] = useState(APP.defaultInstallDir)
 
-  const canInstall = installDir.trim().length > 3 && state !== 'running'
+  const canInstall = state !== 'running'
   const busy = state === 'running'
   const done = state === 'done'
 
@@ -135,19 +137,26 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null
-    tauriListen<ProgressPayload>('install:progress', (payload) => {
+    let unsubs: Array<() => void> = []
+    const handler = (payload: ProgressPayload | null) => {
       if (!payload) return
       if (typeof payload.percent === 'number') setPercent(clamp(payload.percent, 0, 100))
-      if (payload.phase) setPhase(payload.phase)
-      if (payload.message) { setMessage(payload.message); appendLog(payload.message) }
-    }).then((fn) => { unlisten = fn })
-    return () => { if (unlisten) unlisten() }
+      if (payload.phase) setPhase(String(payload.phase))
+      if (payload.message) { const m = String(payload.message); setMessage(m); appendLog(m) }
+    }
+    ;['install:progress', 'install-progress'].forEach((name) => {
+      tauriListen<ProgressPayload>(name, handler).then((fn) => { unsubs.push(fn) }).catch(() => {})
+    })
+    return () => { unsubs.forEach((fn) => fn()) }
   }, [appendLog])
+
+  const closeApp = useCallback(async () => {
+    await closeWindowTauri()
+  }, [])
 
   const startInstall = useCallback(async () => {
     if (!canInstall) return
-    setError(null); setState('running'); setPercent(0); setPhase('Preparando'); setMessage('Iniciando instalação...'); setLog([])
+    setError(null); setState('running'); setPercent(1); setPhase('Preparando'); setMessage('Iniciando instalação...'); setLog([])
     appendLog('Instalação iniciada.')
     try {
       const result = await tauriInvoke<InstallResult>('install_nebula', {
@@ -162,31 +171,26 @@ export default function App() {
       setPercent(100); setPhase('Concluído'); setState('done')
       const msg = (result && (result as InstallResult).message) || 'Instalação concluída com sucesso.'
       setMessage(msg); appendLog(msg)
-      if (launchAfter) {
-        appendLog('Abrindo Nebula Station...')
-        try {
-          await tauriInvoke<string>('launch_nebula', { installDir: finalPath })
-          await closeApp()
-        } catch (e) {
-          const m = e instanceof Error ? e.message : String(e)
-          setError(`Instalado, mas não foi possível abrir automaticamente: ${m}`)
-          appendLog(`AVISO: ${m}`)
-        }
+      // Abre o Nebula ao concluir e fecha o instalador automaticamente.
+      setMessage('Concluído. Abrindo Nebula Station...')
+      appendLog('Abrindo Nebula Station...')
+      try {
+        await tauriInvoke<string>('launch_nebula', { installDir: finalPath })
+        appendLog('Nebula Station iniciado.')
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e)
+        setError(`Instalado, mas não foi possível abrir automaticamente: ${m}`)
+        appendLog(`AVISO: ${m}`)
       }
+      appendLog('Fechando instalador...')
+      // dá um tempo para a UI mostrar o estado final e então fecha de verdade
+      setTimeout(() => { void closeApp() }, 1200)
+      setTimeout(() => { void closeApp() }, 3000)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       setState('error'); setPhase('Erro'); setError(msg); setMessage(msg); appendLog(`ERRO: ${msg}`)
     }
-  }, [appendLog, canInstall, desktopShortcut, installDir, launchAfter])
-
-  const closeApp = useCallback(async () => {
-    try {
-      const w = window as unknown as { __TAURI__?: { window?: { getCurrentWindow?: () => { close: () => Promise<void> } } } }
-      const win = w.__TAURI__?.window?.getCurrentWindow?.()
-      if (win?.close) { await win.close(); return }
-    } catch { /* ignore */ }
-    window.close()
-  }, [])
+  }, [appendLog, canInstall, closeApp, desktopShortcut, installDir, launchAfter])
 
   const launchApp = useCallback(async () => {
     setError(null)
@@ -206,7 +210,7 @@ export default function App() {
       ? 'A instalação não foi concluída. Você pode tentar novamente sem perder as opções.'
       : busy
         ? 'Configurando o ambiente e copiando os arquivos. Isso leva só um instante.'
-        : 'Uma central de jogos com visual de console para Windows. Instale em poucos cliques.'
+        : 'Uma central de jogos com visual de console. Baixe, execute e o instalador configura tudo automaticamente no seu Linux.'
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden bg-[#05050a] text-white">
@@ -232,12 +236,12 @@ export default function App() {
                 <span className="text-[15px] font-semibold tracking-tight text-white/95">{APP.name}</span>
                 <span className="rounded-full border border-violet-300/20 bg-violet-400/10 px-2 py-0.5 text-[9px] font-semibold tracking-[0.18em] text-violet-100/80">SETUP</span>
               </div>
-              <p className="text-[11px] text-white/40">Instalador para Windows • v{APP.version}</p>
+              <p className="text-[11px] text-white/40">Instalador oficial • v{APP.version}</p>
             </div>
           </div>
           <div className="hidden sm:flex items-center gap-2 text-[11px] text-white/35">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400/80 shadow-[0_0_8px_rgba(74,222,128,.8)]" />
-            Windows 10/11 x64
+            Linux x64
           </div>
         </header>
 
@@ -281,7 +285,7 @@ export default function App() {
               </AnimatePresence>
             </div>
 
-            <p className="mt-6 text-[11px] text-white/30">Ao instalar, os atalhos e o registro do app são configurados no Windows. Você pode remover pelo Painel de Controle.</p>
+            <p className="mt-6 text-[11px] text-white/30">Ao instalar, o launcher e os atalhos são configurados no seu Linux (menu de apps e área de trabalho). Você pode remover depois pelo próprio sistema.</p>
           </section>
 
           {/* right: action card */}
@@ -341,9 +345,10 @@ export default function App() {
                         <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 focus-within:border-violet-300/30 focus-within:ring-1 focus-within:ring-violet-300/20">
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="flex-none text-white/35"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z" /></svg>
                           <input id="install-dir" value={installDir} onChange={(e) => setInstallDir(e.target.value)} disabled={busy}
-                            className="w-full bg-transparent text-[13px] text-white/90 outline-none placeholder:text-white/25 disabled:opacity-60" placeholder={APP.defaultInstallDir} spellCheck={false} />
+                            className="w-full bg-transparent text-[13px] text-white/90 outline-none placeholder:text-white/25 disabled:opacity-60" placeholder="(automático)" spellCheck={false} />
                         </div>
-                        <p className="mt-2 text-[11px] text-white/30">Padrão: {APP.defaultInstallDir}</p>
+                        <p className="mt-2 text-[11px] text-white/30">Padrão: detectado automaticamente (Linux)</p>
+                        <p className="mt-1 text-[11px] text-white/30">No Linux, o instalador baixa automaticamente o pacote da última release (GitHub) se não encontrar localmente.</p>
                       </div>
                       <div className="space-y-2.5">
                         <Toggle label="Criar atalho na área de trabalho" hint="Acesso rápido ao Nebula Station." checked={desktopShortcut} onChange={setDesktopShortcut} disabled={busy} />

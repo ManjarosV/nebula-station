@@ -1,4 +1,4 @@
-﻿use serde::Serialize;
+use serde::Serialize;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,89 +12,42 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const PAYLOAD_MAGIC: &[u8] = b"NEBULA_PAYLOAD_V1\0";
 const FOOTER_LEN: usize = 8 + 18; // 8 bytes payload_len(u64 LE) + 18 bytes magic
+const GITHUB_REPO: &str = "ManjarosV/nebula-station";
+const GITHUB_RELEASES_LATEST: &str = "https://api.github.com/repos/ManjarosV/nebula-station/releases/latest";
+const GITHUB_RELEASES: &str = "https://api.github.com/repos/ManjarosV/nebula-station/releases?per_page=10";
 
-#[derive(serde::Deserialize, Clone, Default)]
+#[derive(Clone, Serialize)]
+struct InstallProgress {
+    phase: String,
+    progress: u8,
+    message: String,
+}
+
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct InstallOptions {
-    install_path: Option<String>,
-    source_dir: Option<String>,
-    create_desktop_shortcut: Option<bool>,
-    launch_after_install: Option<bool>,
+struct InstallConfig {
+    install_path: String,
+    create_desktop_shortcut: bool,
+    launch_after_install: bool,
 }
 
-#[derive(Serialize, Clone)]
-struct ProgressPayload<'a> {
-    percent: u8,
-    phase: &'a str,
-    message: &'a str,
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallResult {
+    ok: bool,
+    install_dir: String,
+    message: String,
 }
 
-fn emit(app: &tauri::AppHandle, percent: u8, phase: &'static str, message: &str) {
+fn emit(app: &tauri::AppHandle, progress: u8, phase: &str, message: impl Into<String>) {
     let _ = app.emit(
         "install:progress",
-        ProgressPayload {
-            percent,
-            phase,
-            message,
+        InstallProgress {
+            phase: phase.to_string(),
+            progress,
+            message: message.into(),
         },
     );
-}
-
-fn normalize_lexical(p: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for comp in p.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            c => out.push(c.as_os_str()),
-        }
-    }
-    if out.as_os_str().is_empty() { p.to_path_buf() } else { out }
-}
-
-fn paths_equivalent(a: &Path, b: &Path) -> bool {
-    // Compare normalized absolute-ish paths case-insensitively (Windows).
-    let na = normalize_lexical(&a.canonicalize().unwrap_or_else(|_| a.to_path_buf()));
-    let nb = normalize_lexical(&b.canonicalize().unwrap_or_else(|_| b.to_path_buf()));
-    na.to_string_lossy().to_lowercase() == nb.to_string_lossy().to_lowercase()
-}
-
-fn is_same_or_inside(child: &Path, parent: &Path) -> bool {
-    // True if child == parent or child is inside parent.
-    let c = normalize_lexical(&child.canonicalize().unwrap_or_else(|_| child.to_path_buf()));
-    let p = normalize_lexical(&parent.canonicalize().unwrap_or_else(|_| parent.to_path_buf()));
-    let cs = c.to_string_lossy().to_lowercase();
-    let ps = p.to_string_lossy().to_lowercase();
-    if cs == ps {
-        return true;
-    }
-    let mut p_sep = ps.clone();
-    if !p_sep.ends_with('\\') && !p_sep.ends_with('/') {
-        p_sep.push('\\');
-    }
-    cs.starts_with(&p_sep)
-}
-
-fn default_install_path() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var("USERPROFILE")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| PathBuf::from(s).join("AppData").join("Local"))
-        })
-        .unwrap_or_else(|| PathBuf::from("C:\\"));
-    base.join("Nebula Station")
-}
-
-fn ensure_dir(p: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(p).map_err(|e| format!("falha ao criar pasta {}: {e}", p.display()))
 }
 
 fn now_ms() -> u128 {
@@ -104,553 +57,595 @@ fn now_ms() -> u128 {
         .unwrap_or(0)
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    ensure_dir(dst)?;
-    for entry in std::fs::read_dir(src).map_err(|e| format!("falha ao ler {}: {e}", src.display()))? {
-        let entry = entry.map_err(|e| format!("falha ao ler entrada: {e}"))?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let name_s = name.to_string_lossy().to_string();
-        if name_s.eq_ignore_ascii_case(".git")
-            || name_s.eq_ignore_ascii_case("node_modules")
-            || name_s.eq_ignore_ascii_case("target")
-            || name_s.eq_ignore_ascii_case(".installing")
-            || name_s.eq_ignore_ascii_case(".installing_tmp")
-            || name_s.eq_ignore_ascii_case(".nebula-install-marker")
-        {
-            continue;
-        }
-        let out = dst.join(&name);
-        let ft = entry
-            .file_type()
-            .map_err(|e| format!("falha ao ler tipo {}: {e}", path.display()))?;
-        if ft.is_dir() {
-            // Skip if this would copy destination into itself or recurse.
-            if is_same_or_inside(&out, &path) || is_same_or_inside(&path, &out) || paths_equivalent(&path, &out) {
-                continue;
-            }
-            copy_dir_recursive(&path, &out)?;
-        } else if ft.is_file() {
-            if let Some(parent) = out.parent() {
-                ensure_dir(parent)?;
-            }
-            std::fs::copy(&path, &out).map_err(|e| {
-                format!(
-                    "falha ao copiar {} -> {}: {e}",
-                    path.display(),
-                    out.display()
-                )
-            })?;
-        }
-    }
-    Ok(())
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-fn run_powershell(script: &str) -> Result<(), String> {
-    let mut cmd = Command::new("powershell.exe");
-    cmd.arg("-NoProfile")
-        .arg("-ExecutionPolicy")
-        .arg("Bypass")
-        .arg("-Command")
-        .arg(script);
-    cmd.stdin(Stdio::null());
+fn kill_running_nebula() {
     #[cfg(windows)]
     {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::piped());
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("falha ao executar PowerShell: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let msg = if !stderr.is_empty() { stderr } else { stdout };
-        Err(if msg.is_empty() {
-            format!("PowerShell retornou erro {}", out.status)
-        } else {
-            msg
-        })
-    }
-}
-
-fn find_embedded_payload() -> Option<(PathBuf, u64, u64)> {
-    // Returns (exe_path, payload_offset, payload_len)
-    let exe = std::env::current_exe().ok()?;
-    let mut f = std::fs::File::open(&exe).ok()?;
-    let len = f.metadata().ok()?.len();
-    if len < FOOTER_LEN as u64 {
-        return None;
-    }
-    f.seek(SeekFrom::End(-(FOOTER_LEN as i64))).ok()?;
-    let mut footer = [0u8; FOOTER_LEN];
-    f.read_exact(&mut footer).ok()?;
-    let magic = &footer[8..8 + PAYLOAD_MAGIC.len()];
-    if magic != PAYLOAD_MAGIC {
-        return None;
-    }
-    let payload_len = u64::from_le_bytes(footer[0..8].try_into().ok()?);
-    if payload_len == 0 || payload_len > len - FOOTER_LEN as u64 {
-        return None;
-    }
-    let payload_offset = len - FOOTER_LEN as u64 - payload_len;
-    Some((exe, payload_offset, payload_len))
-}
-
-fn extract_embedded_payload_to(install_dir: &Path, app: &tauri::AppHandle) -> Result<bool, String> {
-    let Some((exe, offset, payload_len)) = find_embedded_payload() else {
-        return Ok(false);
-    };
-    emit(app, 15, "payload", "Extraindo arquivos embutidos do instalador...");
-    let stamp = format!("{}-{}", std::process::id(), now_ms());
-    let temp_zip = std::env::temp_dir().join(format!("nebula-payload-{}.zip", stamp));
-    let temp_extract = std::env::temp_dir().join(format!("nebula-payload-extract-{}", stamp));
-    // copy payload bytes out of exe
-    {
-        let mut src = std::fs::File::open(&exe).map_err(|e| format!("falha ao abrir instalador: {e}"))?;
-        src.seek(SeekFrom::Start(offset)).map_err(|e| format!("falha ao ler payload: {e}"))?;
-        let mut limited = src.take(payload_len);
-        let mut dst = std::fs::File::create(&temp_zip).map_err(|e| format!("falha ao criar zip temporario: {e}"))?;
-        std::io::copy(&mut limited, &mut dst).map_err(|e| format!("falha ao copiar payload: {e}"))?;
-    }
-    emit(app, 35, "extract", "Extraindo payload...");
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'; $zip = {zip}; $dst = {dst}; if (Test-Path -LiteralPath $dst) {{ Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }}; New-Item -ItemType Directory -Force -Path $dst | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $dst -Force",
-        zip = ps_quote(&temp_zip.to_string_lossy()),
-        dst = ps_quote(&temp_extract.to_string_lossy())
-    );
-    let extract_result = run_powershell(&script);
-    let _ = std::fs::remove_file(&temp_zip);
-    extract_result?;
-
-    // Preserva dados do usuario em reinstalacao/atualizacao.
-    let preserve_data = install_dir.join("data").join("config.json").exists()
-        || install_dir.join("data").join("library.json").exists()
-        || install_dir.join("data").join("stats.json").exists();
-    if preserve_data {
-        let payload_data = temp_extract.join("data");
-        if payload_data.exists() {
-            let _ = std::fs::remove_dir_all(&payload_data);
-        }
-    }
-
-    emit(app, 55, "copy", "Copiando arquivos para o destino...");
-    std::fs::create_dir_all(install_dir).map_err(|e| format!("falha ao criar destino: {e}"))?;
-    copy_dir_recursive(&temp_extract, install_dir)?;
-    let _ = std::fs::remove_dir_all(&temp_extract);
-    emit(app, 75, "extract", "Arquivos extraidos.");
-    Ok(true)
-}
-
-fn write_launcher_bat(install_dir: &Path) -> Result<PathBuf, String> {
-    let bat = install_dir.join("Nebula Station.cmd");
-    let content = r#"@echo off
-setlocal
-set "ROOT=%~dp0"
-if exist "%ROOT%Nebula Station.exe" (
-  start "" "%ROOT%Nebula Station.exe"
-  exit /b 0
-)
-if exist "%ROOT%PS5Interface.exe" (
-  start "" "%ROOT%PS5Interface.exe"
-  exit /b 0
-)
-if exist "%ROOT%nebula-station.exe" (
-  start "" "%ROOT%nebula-station.exe"
-  exit /b 0
-)
-where node >nul 2>nul
-if %errorlevel%==0 (
-  if exist "%ROOT%package.json" (
-    pushd "%ROOT%"
-    start "" cmd /c "npm start"
-    popd
-    exit /b 0
-  )
-)
-echo Nebula Station nao foi encontrada nesta pasta.
-echo Coloque o executavel (NebulaStation.exe / PS5Interface.exe) ou os arquivos do app aqui.
-pause
-"#;
-    std::fs::write(&bat, content).map_err(|e| format!("falha ao criar launcher: {e}"))?;
-    Ok(bat)
-}
-
-fn make_shortcut(script_body: &str) -> Result<(), String> {
-    run_powershell(script_body)
-}
-
-fn create_shortcuts(install_dir: &Path, launcher: &Path, desktop: bool) -> Result<(), String> {
-    let start_menu = std::env::var("APPDATA")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| PathBuf::from(s).join("Microsoft\\Windows\\Start Menu\\Programs"))
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default())
-                .join("AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs")
-        });
-    let desktop_dir = std::env::var("USERPROFILE")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| PathBuf::from(s).join("Desktop"));
-
-    let mut script = String::new();
-    script.push_str("$Wsh = New-Object -ComObject WScript.Shell\n");
-    script.push_str(&format!("$start = {}\n", ps_quote(&start_menu.to_string_lossy())));
-    script.push_str("New-Item -ItemType Directory -Force -Path $start | Out-Null\n");
-    script.push_str("$lnk = $Wsh.CreateShortcut((Join-Path $start 'Nebula Station.lnk'))\n");
-    script.push_str(&format!("$lnk.TargetPath = {}\n", ps_quote(&launcher.to_string_lossy())));
-    script.push_str(&format!("$lnk.WorkingDirectory = {}\n", ps_quote(&install_dir.to_string_lossy())));
-    script.push_str("$lnk.WindowStyle = 1\n");
-    script.push_str("$lnk.Description = 'Nebula Station'\n");
-    script.push_str("$lnk.Save()\n");
-
-    if desktop {
-        if let Some(desk) = desktop_dir {
-            script.push_str(&format!("$desk = {}\n", ps_quote(&desk.to_string_lossy())));
-            script.push_str("New-Item -ItemType Directory -Force -Path $desk | Out-Null\n");
-            script.push_str("$dlnk = $Wsh.CreateShortcut((Join-Path $desk 'Nebula Station.lnk'))\n");
-            script.push_str(&format!("$dlnk.TargetPath = {}\n", ps_quote(&launcher.to_string_lossy())));
-            script.push_str(&format!("$dlnk.WorkingDirectory = {}\n", ps_quote(&install_dir.to_string_lossy())));
-            script.push_str("$dlnk.WindowStyle = 1\n");
-            script.push_str("$dlnk.Description = 'Nebula Station'\n");
-            script.push_str("$dlnk.Save()\n");
-        }
-    }
-    make_shortcut(&script)
-}
-
-fn write_uninstall_registry(install_dir: &Path, launcher: &Path) -> Result<(), String> {
-    let uninstall_cmd = format!(
-        "cmd.exe /c rmdir /s /q \"{}\"",
-        install_dir.to_string_lossy()
-    );
-    let script = format!(
-        r#"$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NebulaStation'
-New-Item -Path $key -Force | Out-Null
-New-ItemProperty -Path $key -Name 'DisplayName' -Value 'Nebula Station' -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name 'DisplayVersion' -Value '0.10.5' -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name 'Publisher' -Value 'ManjarosV' -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name 'InstallLocation' -Value {install} -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name 'DisplayIcon' -Value {icon} -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name 'UninstallString' -Value {uninstall} -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $key -Name 'NoModify' -Value 1 -PropertyType DWord -Force | Out-Null
-New-ItemProperty -Path $key -Name 'NoRepair' -Value 1 -PropertyType DWord -Force | Out-Null
-"#,
-        install = ps_quote(&install_dir.to_string_lossy()),
-        icon = ps_quote(&launcher.to_string_lossy()),
-        uninstall = ps_quote(&uninstall_cmd),
-    );
-    run_powershell(&script)
-}
-
-fn looks_like_app_payload(p: &Path) -> bool {
-    p.join("PS5Interface.exe").exists()
-        || p.join("NebulaStation.exe").exists()
-        || p.join("Nebula Station.exe").exists()
-        || p.join("nebula-station.exe").exists()
-}
-
-fn is_valid_source(p: &Path, install_dir: &Path) -> bool {
-    if !p.exists() || !p.is_dir() {
-        return false;
-    }
-    // never copy a parent that contains install_dir (would recurse) or vice versa
-    if is_same_or_inside(install_dir, p) || is_same_or_inside(p, install_dir) {
-        return false;
-    }
-    // Aceita payload/build pronto. Arvore de source (src/package.json) nao e instalavel.
-    looks_like_app_payload(p)
-}
-
-fn resolve_source_dir(opt: &InstallOptions, install_dir: &Path) -> Option<PathBuf> {
-    let usable = |p: &Path| -> bool {
-        p.exists()
-            && p.is_dir()
-            && !paths_equivalent(p, install_dir)
-            && !is_same_or_inside(p, install_dir)
-            && !is_same_or_inside(install_dir, p)
-            && looks_like_app_payload(p)
-    };
-    // 1) explicit
-    if let Some(s) = opt.source_dir.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let p = PathBuf::from(s);
-        if usable(&p) {
-            return Some(p);
-        }
-    }
-    // 2) env
-    if let Ok(s) = std::env::var("NEBULA_SOURCE_DIR") {
-        let t = s.trim();
-        if !t.is_empty() {
-            let p = PathBuf::from(t);
-            if usable(&p) {
-                return Some(p);
-            }
-        }
-    }
-    // 3) relative to current exe: look for a sibling NebulaStation payload
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let candidates = [
-                dir.join("NebulaStation"),
-                dir.join("payload"),
-                dir.join("..").join("NebulaStation"),
-                dir.join("..").join("..").join("NebulaStation"),
-            ];
-            for c in candidates {
-                if is_valid_source(&c, install_dir) {
-                    return Some(c);
-                }
-            }
-        }
-    }
-    // 4) cwd
-    if let Ok(cwd) = std::env::current_dir() {
-        let candidates = [cwd.join("NebulaStation"), cwd.join("..").join("NebulaStation"), cwd.clone()];
-        for c in candidates {
-            if is_valid_source(&c, install_dir) {
-                return Some(c);
-            }
-        }
-    }
-    None
-}
-
-fn resolve_launch_target(install_dir: &Path) -> Option<PathBuf> {
-    let candidates = [
-        install_dir.join("PS5Interface.exe"),
-        install_dir.join("NebulaStation.exe"),
-        install_dir.join("Nebula Station.exe"),
-        install_dir.join("nebula-station.exe"),
-    ];
-    for c in candidates {
-        if c.is_file() {
-            return Some(c);
-        }
-    }
-    // shallow scan: sometimes payload extracted into a single subfolder
-    if let Ok(entries) = std::fs::read_dir(install_dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_dir() {
-                for name in ["PS5Interface.exe", "NebulaStation.exe", "Nebula Station.exe", "nebula-station.exe"] {
-                    let c = p.join(name);
-                    if c.is_file() { return Some(c); }
-                }
-            }
-        }
-    }
-    None
-}
-
-fn candidate_install_dirs(preferred: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    let mut push = |p: PathBuf| {
-        if p.as_os_str().is_empty() { return; }
-        if !out.iter().any(|x| paths_equivalent(x, &p)) { out.push(p); }
-    };
-    push(preferred.to_path_buf());
-    push(default_install_path());
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        let base = PathBuf::from(&local);
-        push(base.join("Nebula Station"));
-        push(base.join("NebulaStation"));
-        push(base.join("Programs").join("Nebula Station"));
-    }
-    if let Ok(pf) = std::env::var("ProgramFiles") {
-        push(PathBuf::from(&pf).join("Nebula Station"));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            push(parent.to_path_buf());
-            push(parent.join("Nebula Station"));
-        }
-    }
-    out
-}
-
-fn launch_target(target: &Path) -> Result<(), String> {
-    let ext = target
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if ext == "cmd" || ext == "bat" {
-        let mut cmd = Command::new("cmd.exe");
-        cmd.arg("/C")
-            .arg("start")
-            .arg("")
-            .arg(target);
-        if let Some(parent) = target.parent() {
-            cmd.current_dir(parent);
-        }
-        cmd.stdin(Stdio::null());
-        cmd.stdout(Stdio::null());
-        cmd.stderr(Stdio::null());
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/IM", "Nebula Station.exe", "/F", "/T"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.spawn().map_err(|e| format!("falha ao iniciar launcher: {e}"))?;
+        let _ = cmd.status();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        loop {
+            let mut q = Command::new("tasklist");
+            q.args(["/FI", "IMAGENAME eq Nebula Station.exe", "/FO", "CSV", "/NH"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            #[cfg(windows)]
+            q.creation_flags(CREATE_NO_WINDOW);
+            let out = q.output().ok();
+            let running = out
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|s| s.to_lowercase().contains("nebula station.exe"))
+                .unwrap_or(false);
+            if !running || std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        // best-effort: kill running AppImage/process named like nebula
+        let _ = Command::new("pkill").args(["-f", "Nebula Station"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = Command::new("pkill").args(["-f", "nebula-station"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+}
+
+fn command_exists(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("where");
+        cmd.arg(name).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        return cmd.status().map(|s| s.success()).unwrap_or(false);
+    }
+    #[cfg(not(windows))]
+    {
+        return Command::new("sh")
+            .args(["-lc", &format!("command -v {} >/dev/null 2>&1", name)])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .status().map(|s| s.success()).unwrap_or(false);
+    }
+}
+
+fn run_cmd(program: &str, args: &[&str]) -> Result<(), String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null());
+    let status = cmd.status().map_err(|e| format!("falha ao executar {program}: {e}"))?;
+    if status.success() { return Ok(()); }
+    Err(format!("{program} retornou erro ({status})"))
+}
+
+fn run_cmd_output(program: &str, args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null());
+    let out = cmd.output().map_err(|e| format!("falha ao executar {program}: {e}"))?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !stderr.is_empty() { return Err(format!("{program}: {stderr}")); }
+    Err(format!("{program} retornou erro"))
+}
+
+fn is_root() -> bool {
+    #[cfg(unix)]
+    {
+        std::process::Command::new("id").arg("-u").output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim() == "0")
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    { false }
+}
+
+fn run_privileged(script: &str) -> Result<(), String> {
+    if is_root() {
+        return run_cmd("sh", &["-lc", script]);
+    }
+    if command_exists("pkexec") {
+        return run_cmd("pkexec", &["sh", "-lc", script]);
+    }
+    if command_exists("sudo") {
+        return run_cmd("sudo", &["sh", "-lc", script]);
+    }
+    Err("é necessário privilégio de administrador (instale pkexec/polkit ou sudo)".to_string())
+}
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\"'\"'"))
+}
+
+fn detect_linux_package_manager() -> String {
+    // Prefer the native one for the distro.
+    let os_release = std::fs::read_to_string("/etc/os-release")
+        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+        .unwrap_or_default()
+        .to_lowercase();
+    let id_like = os_release.clone();
+    let is_arch = id_like.contains("arch") || id_like.contains("manjaro") || id_like.contains("endeavouros") || command_exists("pacman");
+    let is_deb = id_like.contains("debian") || id_like.contains("ubuntu") || id_like.contains("linuxmint") || id_like.contains("pop") || command_exists("apt-get");
+    let _is_rpm = id_like.contains("fedora") || id_like.contains("rhel") || id_like.contains("suse") || command_exists("dnf") || command_exists("zypper") || command_exists("rpm");
+
+    if is_arch && command_exists("pacman") { return "pacman".into(); }
+    if is_deb && command_exists("apt-get") { return "apt".into(); }
+    if command_exists("dnf") { return "dnf".into(); }
+    if command_exists("zypper") { return "zypper".into(); }
+    if command_exists("rpm") { return "rpm".into(); }
+    if command_exists("pacman") { return "pacman".into(); }
+    "unknown".into()
+}
+
+#[derive(Clone, Serialize, Debug)]
+struct LinuxInstallPlan {
+    pkg_manager: String,
+    distro: String,
+}
+
+fn detect_linux_plan() -> LinuxInstallPlan {
+    let distro = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|c| {
+            c.lines().find(|l| l.starts_with("PRETTY_NAME=")).map(|l| {
+                l.trim_start_matches("PRETTY_NAME=").trim().trim_matches('"').trim_matches('\'').to_string()
+            })
+        })
+        .unwrap_or_else(|| "Linux".to_string());
+    LinuxInstallPlan { pkg_manager: detect_linux_package_manager(), distro }
+}
+
+fn ensure_fuse_if_needed(app: &tauri::AppHandle, plan: &LinuxInstallPlan) -> Result<(), String> {
+    let pm = plan.pkg_manager.as_str();
+    let mut missing: Vec<&str> = Vec::new();
+    if pm == "pacman" {
+        if !Path::new("/usr/lib/libfuse.so.2").exists() && !Path::new("/usr/lib64/libfuse.so.2").exists() {
+            missing.push("fuse2");
+        }
+    } else if pm == "apt" {
+        // libfuse2 is common requirement for AppImage; try to ensure availability, but don't hard-fail detection
+        // We'll attempt install only if running as root/privileged possible later when installing appimage? keep simple.
+    }
+
+    if missing.is_empty() {
+        emit(app, 15, "deps", "Dependências OK.");
         return Ok(());
     }
 
-    let mut cmd = Command::new(target);
-    if let Some(parent) = target.parent() {
-        cmd.current_dir(parent);
-    }
-    cmd.stdin(Stdio::null());
-    cmd.stdout(Stdio::null());
-    cmd.stderr(Stdio::null());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.spawn().map_err(|e| format!("falha ao iniciar app: {e}"))?;
+    let missing_list = missing.join(" ");
+    emit(app, 16, "deps", format!("Instalando dependências: {missing_list}..."));
+    let script = match pm {
+        "pacman" => format!("pacman -S --needed --noconfirm {}", missing.join(" ")),
+        "apt" => format!("apt-get update && apt-get install -y {}", missing.join(" ")),
+        "dnf" => format!("dnf install -y {}", missing.join(" ")),
+        "zypper" => format!("zypper --non-interactive install {}", missing.join(" ")),
+        _ => String::new(),
+    };
+    if script.is_empty() { return Ok(()); }
+    run_privileged(&script).map_err(|e| format!("falha ao instalar dependências ({missing_list}): {e}"))?;
+    emit(app, 22, "deps", "Dependências instaladas.");
     Ok(())
 }
 
-#[tauri::command]
-async fn launch_nebula(app: tauri::AppHandle, install_dir: Option<String>) -> Result<String, String> {
-    let preferred = install_dir
-        .as_ref()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(default_install_path);
+fn is_linux_payload_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.ends_with(".appimage") || n.ends_with(".pacman") || n.contains(".pkg.tar") || n.ends_with(".deb") || n.ends_with(".rpm")
+}
 
-    let mut tried: Vec<String> = Vec::new();
-    for dir in candidate_install_dirs(&preferred) {
-        tried.push(dir.to_string_lossy().to_string());
-        if let Some(target) = resolve_launch_target(&dir) {
-            launch_target(&target)?;
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            app.exit(0);
-            return Ok(target.to_string_lossy().to_string());
+fn pick_linux_asset(assets: &[ReleaseAsset]) -> Option<ReleaseAsset> {
+    // Prefer AppImage as universal fallback; but if pacman system and pacman asset exists, prefer pacman.
+    let plan = detect_linux_plan();
+    let prefer_pacman = plan.pkg_manager == "pacman";
+    let prefer_deb = plan.pkg_manager == "apt";
+    let prefer_rpm = plan.pkg_manager == "dnf" || plan.pkg_manager == "zypper" || plan.pkg_manager == "rpm";
+    let mut best: Option<(i32, ReleaseAsset)> = None;
+    for a in assets {
+        let n = a.name.to_lowercase();
+        if !is_linux_payload_name(&n) { continue; }
+        if n.contains("setup") || n.contains("installer") { continue; }
+        // skip blockmaps/signatures
+        if n.ends_with(".blockmap") || n.ends_with(".yml") || n.ends_with(".yaml") || n.ends_with(".sig") { continue; }
+        let mut score = 0i32;
+        if n.contains("nebula") { score += 5; }
+        if n.ends_with(".appimage") { score += 50; }
+        if n.ends_with(".pacman") || n.contains(".pkg.tar") { score += if prefer_pacman { 90 } else { 30 }; }
+        if n.ends_with(".deb") { score += if prefer_deb { 80 } else { 20 }; }
+        if n.ends_with(".rpm") { score += if prefer_rpm { 80 } else { 20 }; }
+        // prefer x86_64/amd64/x64
+        if n.contains("x86_64") || n.contains("amd64") || n.contains("x64") { score += 5; }
+        let better = match &best { Some((bs, _)) => score > *bs, None => true };
+        if better { best = Some((score, a.clone())); }
+    }
+    best.map(|(_, a)| a)
+}
+
+#[derive(Clone, Debug)]
+struct ReleaseAsset { name: String, url: String }
+
+fn parse_release_assets(body: &str) -> (String, Vec<ReleaseAsset>) {
+    let v: serde_json::Value = match serde_json::from_str(body) { Ok(v) => v, Err(_) => return (String::new(), Vec::new()) };
+    let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mut out = Vec::new();
+    if let Some(arr) = v.get("assets").and_then(|x| x.as_array()) {
+        for a in arr {
+            let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let url = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            if !name.is_empty() && !url.is_empty() { out.push(ReleaseAsset { name, url }); }
         }
     }
+    (tag, out)
+}
 
-    // last resort: look for PS5Interface.exe next to the installer exe itself
+fn http_get_text(url: &str) -> Result<String, String> {
+    // use curl (available on most linux) or wget
+    if command_exists("curl") {
+        let out = Command::new("curl")
+            .args(["-fsSL", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: nebula-installer", url])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("falha ao executar curl: {e}"))?;
+        if out.status.success() { return Ok(String::from_utf8_lossy(&out.stdout).to_string()); }
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    if command_exists("wget") {
+        let out = Command::new("wget")
+            .args(["-qO-", "--header=Accept: application/vnd.github+json", "--header=User-Agent: nebula-installer", url])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("falha ao executar wget: {e}"))?;
+        if out.status.success() { return Ok(String::from_utf8_lossy(&out.stdout).to_string()); }
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Err("nem curl nem wget encontrados para baixar da internet".into())
+}
+
+fn http_download(url: &str, dest: &Path, app: &tauri::AppHandle) -> Result<(), String> {
+    let tmp = dest.with_extension("download");
+    let _ = std::fs::remove_file(&tmp);
+    // Heartbeat so the UI progress bar moves during the (blocking) download.
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    let app_h = app.clone();
+    let hb = std::thread::spawn(move || {
+        let mut p: u8 = 10;
+        loop {
+            if rx.recv_timeout(std::time::Duration::from_millis(900)).is_ok() { break; }
+            if p < 70 { p = (p + 3).min(70); }
+            emit(&app_h, p, "downloading", format!("Baixando o Nebula Station... {}%", p));
+        }
+    });
+
+    let status = if command_exists("curl") {
+        Command::new("curl")
+            .args(["-fL", "--retry", "3", "-o"])
+            .arg(&tmp)
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("falha ao executar curl: {e}"))
+    } else if command_exists("wget") {
+        Command::new("wget")
+            .arg("-q")
+            .arg("-O")
+            .arg(&tmp)
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("falha ao executar wget: {e}"))
+    } else {
+        Err("nem curl nem wget encontrados para baixar da internet".into())
+    };
+
+    let _ = tx.send(true);
+    let _ = hb.join();
+
+    let status = status?;
+    if !status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("falha ao baixar o pacote da release".into());
+    }
+    let _ = std::fs::remove_file(dest);
+    std::fs::rename(&tmp, dest).map_err(|e| format!("falha ao salvar download: {e}"))?;
+    emit(app, 72, "downloaded", "Download concluído.");
+    Ok(())
+}
+
+fn cache_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home_dir().join(".cache"));
+    let dir = base.join("nebula-station-installer");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn find_local_payload() -> Option<(PathBuf, String)> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            for name in ["PS5Interface.exe", "NebulaStation.exe", "Nebula Station.exe"] {
-                let c = parent.join(name);
-                if c.is_file() {
-                    launch_target(&c)?;
-                    std::thread::sleep(std::time::Duration::from_millis(400));
-                    app.exit(0);
-                    return Ok(c.to_string_lossy().to_string());
+        if let Some(p) = exe.parent() { dirs.push(p.to_path_buf()); }
+    }
+    if let Ok(cwd) = std::env::current_dir() { dirs.push(cwd); }
+    dirs.push(home_dir().join("Downloads"));
+    dirs.push(home_dir().join("Desktop"));
+    dirs.push(cache_dir());
+    let mut best: Option<(i64, PathBuf, String)> = None;
+    for dir in dirs {
+        let entries = match std::fs::read_dir(&dir) { Ok(e) => e, Err(_) => continue };
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if !p.is_file() { continue; }
+            let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let lower = name.to_lowercase();
+            if !is_linux_payload_name(&lower) { continue; }
+            if lower.contains("setup") || lower.contains("installer") { continue; }
+            let mut score: i64 = 0;
+            if lower.contains("nebula") { score += 10; }
+            if lower.ends_with(".appimage") { score += 40; }
+            if lower.ends_with(".pacman") || lower.contains(".pkg.tar") { score += 35; }
+            if lower.ends_with(".deb") { score += 30; }
+            if lower.ends_with(".rpm") { score += 30; }
+            // prefer non-tiny
+            if let Ok(m) = p.metadata() { if m.len() > 1_000_000 { score += 20; } }
+            // prefer canonical name
+            if lower.contains("x86_64") || lower.contains("x64") { score += 2; }
+            let better = match &best { Some((bs, _, _)) => score > *bs, None => true };
+            if better { best = Some((score, p.clone(), name)); }
+        }
+    }
+    best.map(|(_, p, n)| (p, n))
+}
+
+fn download_linux_payload(app: &tauri::AppHandle) -> Result<(PathBuf, String), String> {
+    emit(app, 5, "downloading", "Buscando release do Nebula Station no GitHub...");
+    // 1) latest release
+    if let Ok(body) = http_get_text(GITHUB_RELEASES_LATEST) {
+        let (tag, assets) = parse_release_assets(&body);
+        if let Some(asset) = pick_linux_asset(&assets) {
+            return download_asset(app, &tag, &asset);
+        }
+        let _ = tag;
+    }
+    // 2) scan recent releases for one that has a linux asset (handles case where latest is windows-only, e.g. v1.0.0)
+    if let Ok(body) = http_get_text(GITHUB_RELEASES) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+            if let Some(arr) = v.as_array() {
+                for rel in arr {
+                    let tag = rel.get("tag_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let assets_val = rel.get("assets").cloned().unwrap_or(serde_json::Value::Null);
+                    let fake = serde_json::json!({"tag_name": tag, "assets": assets_val}).to_string();
+                    let (_t2, assets) = parse_release_assets(&fake);
+                    if let Some(asset) = pick_linux_asset(&assets) {
+                        emit(app, 7, "downloading", format!("Usando release {} (latest sem pacote Linux).", tag));
+                        return download_asset(app, &tag, &asset);
+                    }
                 }
             }
         }
     }
-
-    Err(format!(
-        "Nebula Station nao encontrada. Locais verificados: {}. Reinstale usando este instalador.",
-        tried.join(" | ")
-    ))
+    Err("não encontrei um pacote Linux (.AppImage/.pacman/.deb/.rpm) nas releases do GitHub. Verifique a conexão ou publique os assets Linux na release.".into())
 }
 
-#[tauri::command]
-async fn install_nebula(app: tauri::AppHandle, options: Option<InstallOptions>) -> Result<String, String> {
-    let opts = options.unwrap_or_default();
-    let install_dir = opts
-        .install_path
-        .as_ref()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(default_install_path);
-
-    emit(&app, 2, "prepare", "Preparando instalacao...");
-    ensure_dir(&install_dir)?;
-
-    // clean stale marker from older installer versions
-    let _ = std::fs::remove_file(install_dir.join(".installing"));
-    let _ = std::fs::remove_file(install_dir.join(".installing_tmp"));
-    let _ = std::fs::remove_file(install_dir.join(".nebula-install-marker"));
-
-    // 1) Prefer embedded payload bundled inside this installer exe.
-    let embedded_used = extract_embedded_payload_to(&install_dir, &app)?;
-    if !embedded_used {
-        emit(&app, 10, "source", "Localizando arquivos do Nebula Station...");
-        // Prioridade: source explicita/env > fallback legado (dev). Sem payload embutido.
-        let explicit_source = opts
-            .source_dir
-            .as_ref()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .filter(|p| is_valid_source(p, &install_dir))
-            .or_else(|| {
-                std::env::var("NEBULA_SOURCE_DIR")
-                    .ok()
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
-                    .filter(|p| is_valid_source(p, &install_dir))
-            });
-
-        let source = explicit_source.or_else(|| resolve_source_dir(&opts, &install_dir));
-        if let Some(src) = source {
-            let overlaps = paths_equivalent(&src, &install_dir)
-                || is_same_or_inside(&install_dir, &src)
-                || is_same_or_inside(&src, &install_dir);
-            if overlaps {
-                emit(&app, 72, "source", "Origem ja e o destino; nenhum arquivo copiado.");
-            } else {
-                emit(&app, 20, "copy", "Copiando arquivos...");
-                let marker = std::env::temp_dir().join(format!(
-                    "nebula-install-{}.marker",
-                    std::process::id()
-                ));
-                let _ = std::fs::write(&marker, now_ms().to_string());
-                let copy_result = copy_dir_recursive(&src, &install_dir);
-                let _ = std::fs::remove_file(&marker);
-                copy_result?;
-                emit(&app, 72, "copy", "Arquivos copiados.");
+fn download_asset(app: &tauri::AppHandle, tag: &str, asset: &ReleaseAsset) -> Result<(PathBuf, String), String> {
+    let dest = cache_dir().join(&asset.name);
+    if dest.is_file() {
+        if let Ok(m) = dest.metadata() {
+            if m.len() > 1_000_000 {
+                emit(app, 25, "downloading", format!("Usando pacote já baixado: {}", asset.name));
+                return Ok((dest, asset.name.clone()));
             }
-        } else {
-            let readme = install_dir.join("LEIA-ME.txt");
-            if !readme.exists() {
-                let _ = std::fs::write(
-                    &readme,
-                    "Nebula Station foi registrado nesta pasta.\nColoque aqui os arquivos do app (Nebula Station.exe ou PS5Interface.exe) e execute o atalho.\n",
-                );
+        }
+    }
+    emit(app, 8, "downloading", format!("Baixando {} {}...", asset.name, if tag.is_empty() { "".into() } else { format!("({tag})") }));
+    http_download(&asset.url, &dest, app)?;
+    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    if size < 1_000_000 {
+        let _ = std::fs::remove_file(&dest);
+        return Err("download incompleto (arquivo muito pequeno)".into());
+    }
+    emit(app, 30, "downloading", format!("Download concluído: {}", asset.name));
+    Ok((dest, asset.name.clone()))
+}
+
+fn ensure_linux_payload(app: &tauri::AppHandle) -> Result<(PathBuf, String), String> {
+    if let Some((p, n)) = find_local_payload() {
+        emit(app, 8, "analyzing", format!("Pacote local encontrado: {}", n));
+        return Ok((p, n));
+    }
+    download_linux_payload(app)
+}
+
+fn install_appimage(app: &tauri::AppHandle, payload: &Path, install_dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(install_dir).map_err(|e| format!("falha ao criar diretório de instalação: {e}"))?;
+    let target = install_dir.join("Nebula-Station.AppImage");
+    emit(app, 60, "installing", "Copiando AppImage...");
+    std::fs::copy(payload, &target).map_err(|e| format!("falha ao copiar AppImage: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&target).map_err(|e| e.to_string())?.permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&target, perms).map_err(|e| e.to_string())?;
+    }
+    Ok(target)
+}
+
+fn install_native_package(app: &tauri::AppHandle, payload: &Path, plan: &LinuxInstallPlan) -> Result<PathBuf, String> {
+    let p = payload.to_string_lossy().to_string();
+    let pq = shell_quote(&p);
+    emit(app, 60, "installing", format!("Instalando pacote ({})...", plan.pkg_manager));
+    let script = match plan.pkg_manager.as_str() {
+        "pacman" => format!("pacman -U --noconfirm {pq}"),
+        "apt" => format!("apt-get install -y {pq}"),
+        "dnf" => format!("dnf install -y {pq}"),
+        "zypper" => format!("zypper --non-interactive install --allow-unsigned-rpm {pq}"),
+        "rpm" => format!("rpm -Uvh --replacepkgs {pq}"),
+        _ => return Err("gerenciador de pacotes não suportado para pacote nativo; use o .AppImage".into()),
+    };
+    run_privileged(&script).map_err(|e| format!("falha ao instalar pacote: {e}"))?;
+    // best-effort locate installed binary
+    let bin = which("nebula-station").or_else(|| which("Nebula-Station")).unwrap_or_else(|| PathBuf::from("/usr/bin/nebula-station"));
+    Ok(bin)
+}
+
+fn which(name: &str) -> Option<PathBuf> {
+    let out = Command::new("sh").args(["-lc", &format!("command -v {} 2>/dev/null", name)]).stdin(Stdio::null()).output().ok()?;
+    if !out.status.success() { return None; }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(PathBuf::from(s)) }
+}
+
+fn write_desktop_entry(app_name: &str, exec: &str, icon: Option<&str>) -> Result<PathBuf, String> {
+    let apps_dir = home_dir().join(".local/share/applications");
+    std::fs::create_dir_all(&apps_dir).map_err(|e| format!("falha ao criar dir de aplicações: {e}"))?;
+    let desktop_path = apps_dir.join("nebula-station.desktop");
+    let icon_line = icon.map(|i| format!("Icon={i}\n")).unwrap_or_default();
+    let content = format!("[Desktop Entry]\nType=Application\nName={app_name}\nExec={exec}\n{icon_line}Terminal=false\nCategories=Game;\nStartupNotify=true\n");
+    std::fs::write(&desktop_path, content).map_err(|e| format!("falha ao criar atalho: {e}"))?;
+    let _ = Command::new("update-desktop-database").arg(&apps_dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    Ok(desktop_path)
+}
+
+fn install_nebula_linux(app: &tauri::AppHandle, config: &InstallConfig) -> Result<InstallResult, String> {
+    emit(app, 2, "analyzing", "Analisando sistema Linux...");
+    let plan = detect_linux_plan();
+    emit(app, 4, "analyzing", format!("Sistema: {} ({})", plan.distro, plan.pkg_manager));
+
+    let (payload, payload_name) = ensure_linux_payload(app)?;
+    emit(app, 32, "analyzing", format!("Pacote: {}", payload_name));
+
+    // ensure fuse2 for AppImage on arch
+    let lower = payload_name.to_lowercase();
+    let is_appimage = lower.ends_with(".appimage");
+    if is_appimage {
+        let _ = ensure_fuse_if_needed(app, &plan);
+    }
+
+    kill_running_nebula();
+    emit(app, 45, "installing", "Preparando instalação...");
+
+    let install_dir = if config.install_path.trim().is_empty() {
+        home_dir().join(".local/share/NebulaStation")
+    } else {
+        PathBuf::from(config.install_path.trim())
+    };
+
+    let (launch_target, msg_kind) = if is_appimage {
+        let target = install_appimage(app, &payload, &install_dir)?;
+        (target, "AppImage")
+    } else {
+        let bin = install_native_package(app, &payload, &plan)?;
+        (bin, "pacote nativo")
+    };
+
+    emit(app, 85, "finalizing", "Criando atalho no menu...");
+    let exec = shell_quote(&launch_target.to_string_lossy());
+    let _ = write_desktop_entry("Nebula Station", &exec, None);
+
+    // also create a convenience symlink in ~/.local/bin
+    let local_bin = home_dir().join(".local/bin");
+    let _ = std::fs::create_dir_all(&local_bin);
+    let link = local_bin.join("nebula-station");
+    let _ = std::fs::remove_file(&link);
+    #[cfg(unix)]
+    { let _ = std::os::unix::fs::symlink(&launch_target, &link); }
+
+    if config.create_desktop_shortcut {
+        // best-effort copy desktop file to Desktop
+        let desktop = home_dir().join("Desktop");
+        if desktop.is_dir() {
+            let src = home_dir().join(".local/share/applications/nebula-station.desktop");
+            let dst = desktop.join("nebula-station.desktop");
+            if src.exists() { let _ = std::fs::copy(&src, &dst); #[cfg(unix)] {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(m)=std::fs::metadata(&dst){ let mut p=m.permissions(); p.set_mode(0o755); let _=std::fs::set_permissions(&dst,p);} }
             }
-            emit(&app, 72, "copy", "Estrutura pronta (sem payload embutido).");
         }
     }
 
-    emit(&app, 80, "launcher", "Preparando atalho...");
-    // Nao criar/usar .cmd como launcher principal (abre janela de console).
-    let _ = std::fs::remove_file(install_dir.join("Nebula Station.cmd"));
-    let launcher = resolve_launch_target(&install_dir).unwrap_or_else(|| install_dir.join("PS5Interface.exe"));
+    // persist install dir hint
+    let state_dir = home_dir().join(".local/share/nebula-station-installer");
+    let _ = std::fs::create_dir_all(&state_dir);
+    let _ = std::fs::write(state_dir.join("install_path.txt"), launch_target.to_string_lossy().as_bytes());
 
-    emit(&app, 88, "shortcuts", "Criando atalhos...");
-    let desktop = opts.create_desktop_shortcut.unwrap_or(true);
-    if let Err(e) = create_shortcuts(&install_dir, &launcher, desktop) {
-        emit(&app, 90, "shortcuts", &format!("Aviso: atalho nao criado ({e})"));
-    }
-
-    emit(&app, 94, "registry", "Registrando no Windows...");
-    let _ = write_uninstall_registry(&install_dir, &launcher);
-
-    emit(&app, 98, "finish", "Finalizando...");
-    // Launch é explícito (botão no passo final). Não auto-abrir aqui.
-
-    emit(&app, 100, "done", "Instalacao concluida.");
-    Ok(install_dir.to_string_lossy().to_string())
+    emit(app, 100, "done", "Instalação concluída.");
+    Ok(InstallResult {
+        ok: true,
+        install_dir: launch_target.to_string_lossy().to_string(),
+        message: format!("Nebula Station instalado ({msg_kind})."),
+    })
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+fn close_app(window: tauri::Window) {
+    let _ = window.destroy();
+}
+
+#[tauri::command]
+fn install_nebula(app: tauri::AppHandle, options: InstallConfig) -> Result<InstallResult, String> {
+    #[cfg(target_os = "linux")]
+    {
+        return install_nebula_linux(&app, &options);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, options);
+        Err("Este instalador automático foi configurado para Linux neste build.".into())
+    }
+}
+
+#[tauri::command]
+fn launch_nebula(install_dir: Option<String>) -> Result<String, String> {
+    let target = if let Some(p) = install_dir.filter(|s| !s.trim().is_empty()) {
+        PathBuf::from(p)
+    } else {
+        // read persisted
+        let state = home_dir().join(".local/share/nebula-station-installer/install_path.txt");
+        if let Ok(s) = std::fs::read_to_string(&state) {
+            let t = s.trim().to_string();
+            if !t.is_empty() { PathBuf::from(t) } else { PathBuf::new() }
+        } else { PathBuf::new() }
+    };
+
+    let target = if target.as_os_str().is_empty() {
+        which("nebula-station").or_else(|| which("Nebula-Station")).unwrap_or_else(|| home_dir().join(".local/share/NebulaStation/Nebula-Station.AppImage"))
+    } else { target };
+
+    if !target.exists() && which(target.to_string_lossy().as_ref()).is_none() {
+        return Err(format!("Executável não encontrado: {}", target.display()));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = Command::new(&target);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let _ = cmd.process_group(0);
+        cmd.spawn().map_err(|e| format!("falha ao iniciar: {e}"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        Command::new(&target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("falha ao iniciar: {e}"))?;
+    }
+    Ok("ok".into())
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![install_nebula, launch_nebula])
+        .invoke_handler(tauri::generate_handler![install_nebula, launch_nebula, close_app])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
