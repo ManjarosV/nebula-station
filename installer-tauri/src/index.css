@@ -3,16 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --ink: #050507;
-  --ink-2: #0c0c11;
-  --hair: rgb(255 255 255 / 0.10);
-  --hair-strong: rgb(255 255 255 / 0.18);
-  --mute: #8b8b94;
-  --card: rgb(255 255 255 / 0.04);
-  --card-hover: rgb(255 255 255 / 0.06);
-  --radius-card: 26px;
-  --radius-pill: 999px;
-  --font-display: 'Inter', 'SF Pro Display', system-ui, -apple-system, sans-serif;
+  --ink: #05050a;
   --accent: #a78bfa;
   --accent-strong: #8b5cf6;
   --accent-glow: rgb(139 92 246 / 0.35);
@@ -25,14 +16,66 @@
   body {
     background: var(--ink);
     color: #fff;
-    font-family: var(--font-display);
+    font-family: 'Inter', 'SF Pro Display', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
   }
   ::selection { background: rgb(167 139 250 / 0.28); color: #fff; }
-  *:focus-visible { outline: 2px solid rgb(167 139 250 / 0.55); outline-offset: 2px; }
+  *:focus-visible { outline: 2px solid rgb(167 139 250 / 0.7); outline-offset: 2px; }
 }
+
+/* stars */
+.star {
+  position: absolute;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 10px rgba(196, 181, 253, 0.6);
+  animation-name: star-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+@keyframes star-twinkle {
+  0%, 100% { transform: scale(1); opacity: 0.25; }
+  50% { transform: scale(1.6); opacity: 0.9; }
+}
+
+/* nebula core */
+.nebula-glow {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(167,139,250,0.35), rgba(124,58,237,0.10) 40%, rgba(0,0,0,0) 70%);
+  filter: blur(2px);
+  transition: transform 500ms ease, opacity 500ms ease, filter 500ms ease;
+  opacity: 0.9;
+}
+.nebula-glow-active {
+  transform: scale(1.06);
+  filter: blur(6px);
+  opacity: 1;
+}
+.nebula-glow-done {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(167,139,250,0.45), rgba(52,211,153,0.10) 42%, rgba(0,0,0,0) 72%);
+}
+.nebula-orbit {
+  border: 1px solid rgba(167, 139, 250, 0.18);
+  box-shadow: 0 0 30px rgba(124,58,237,0.12) inset;
+  animation: orbit-spin 14s linear infinite;
+}
+.nebula-orbit::before {
+  content: '';
+  position: absolute;
+  top: -3px; left: 50%;
+  width: 6px; height: 6px;
+  margin-left: -3px;
+  border-radius: 999px;
+  background: #c4b5fd;
+  box-shadow: 0 0 10px rgba(196,181,253,0.9), 0 0 20px rgba(139,92,246,0.7);
+}
+.nebula-orbit-rev { animation-direction: reverse; border-color: rgba(216,180,254,0.12); }
+.nebula-orbit-rev::before { background: #e9d5ff; width: 4px; height: 4px; top: -2px; margin-left: -2px; }
+.nebula-orbit-fast { animation-duration: 6s; border-color: rgba(167,139,250,0.32); box-shadow: 0 0 40px rgba(124,58,237,0.22) inset; }
+@keyframes orbit-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -46,5 +89,5 @@
 /* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgb(167 139 250 / 0.18); border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background: rgb(167 139 250 / 0.34); }
+::-webkit-scrollbar-thumb { background: rgb(167 139 250 / 0.22); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(167 139 250 / 0.4); }

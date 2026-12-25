@@ -44,7 +44,7 @@ export const createShaderPreparation = ({
   cachePrefix = 'ps5es:prep:v1',
   progressDelayMs = 900,
   minDurationMs = 0,
-  taskTimeoutMs = 4000,
+  taskTimeoutMs = 1500,
   tasks = [],
   onProgress = () => {},
 } = {}) => {

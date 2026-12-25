@@ -254,7 +254,20 @@ export const createBootOrchestrator = ({
 
   const el = (selector) => queryOne(selector);
   const reducedMotion = () => getState().config?.appearance?.motion === false;
-  const duration = (ms) => (reducedMotion() ? Math.min(ms, 80) : ms);
+  const bootScale = () => {
+    const cfg = getState().config || {};
+    if (cfg.appearance?.motion === false) return 0;
+    const raw = Number(cfg.bootDurationMs);
+    if (Number.isFinite(raw) && raw <= 0) return 0;
+    const base = Number.isFinite(raw) && raw > 0 ? raw : 1800;
+    return Math.max(0.25, Math.min(2, base / 1800));
+  };
+  const duration = (ms) => {
+    if (reducedMotion()) return Math.min(ms, 80);
+    const scale = bootScale();
+    if (scale === 0) return 0;
+    return Math.round(ms * scale);
+  };
   const show = (selector) => el(selector)?.classList.remove('hidden');
   const hide = (selector) => el(selector)?.classList.add('hidden');
   const phase = (selector, name) => {
@@ -307,7 +320,7 @@ export const createBootOrchestrator = ({
     /* main.js starts us before the first view; apply the saved timing here too. */
     const prepConfig = getState().config || {};
     preparation.setProgressDelay?.(prepConfig.preparationProgressDelayMs ?? 900);
-    preparation.setMinDuration?.(prepConfig.preparationMinMs ?? 1200);
+    preparation.setMinDuration?.(prepConfig.preparationMinMs ?? 0);
     preparation.setTasks([
       {
         id: 'ui-symbols',
@@ -329,10 +342,11 @@ export const createBootOrchestrator = ({
         run: async () => {
           const game = getState().games.find((item) => item.cover || item.snap);
           const source = game?.snap || game?.cover;
-          if (!source) return;
+          if (!source || /^https?:\/\//i.test(String(source))) return;
           const image = new Image();
+          image.decoding = 'async';
           image.src = source;
-          if (image.decode) await image.decode();
+          if (image.decode) await image.decode().catch(() => {});
         },
         fallback: async () => {},
       },
@@ -357,9 +371,12 @@ export const createBootOrchestrator = ({
   const prepareGraphics = () => startPreparation();
 
   const waitForPreparation = async () => {
+    const prepConfig = getState().config || {};
+    const fastBoot = (prepConfig.bootDurationMs ?? 0) === 0 && (prepConfig.preparationMinMs ?? 0) === 0;
+    if (fastBoot) return; // warm-up runs in background; never delay boot
     /* Never let a stuck task hold the console forever, but respect the full
        preparation window (including the shader settling time) when it is healthy. */
-    const deadline = monotonic() + 12000;
+    const deadline = monotonic() + 4000;
     while (preparation.progress().state === PREP_STATE.RUNNING) {
       setProgressPanel();
       if (monotonic() >= deadline) {

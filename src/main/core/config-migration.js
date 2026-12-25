@@ -129,13 +129,16 @@ export const migrateConfig = ({
     pcSystemNormalized = true;
   }
 
+  // Fast boot: migrate untouched legacy defaults (1800/1200) to instant boot.
+  const legacyBootDefaults = mergedConfig.bootDurationMs === 1800 && mergedConfig.preparationMinMs === 1200;
   const config = {
     ...mergedConfig,
     avatar: hasStaleAvatar
       ? pickFallbackAvatar(defaultConfig.avatar, avatarFileNames)
       : mergedConfig.avatar,
     systems: normalizedSystems,
+    ...(legacyBootDefaults ? { bootDurationMs: 0, preparationMinMs: 0 } : {}),
   };
 
-  return { config, hasChanged: catalogResult.hasChanged || hasStaleAvatar || !hasPcSystem || pcSystemNormalized };
+  return { config, hasChanged: catalogResult.hasChanged || hasStaleAvatar || !hasPcSystem || pcSystemNormalized || legacyBootDefaults };
 };

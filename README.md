@@ -146,8 +146,13 @@ build/         # scripts de build e assets do instalador
 installer-tauri/ # instalador gráfico (Tauri + React)
 data/          # dados locais (gerado em runtime; não versionado)
 test/          # testes
+docs/          # documentação (mapa do projeto, releases)
 requisites.md  # requisitos de emuladores por sistema
 ```
+
+Documentação rápida:
+- [`docs/PROJECT-MAP.md`](./docs/PROJECT-MAP.md) — mapa do projeto (onde fica cada coisa).
+- [`docs/RELEASES.md`](./docs/RELEASES.md) — releases Windows/Linux e histórico espelhado.
 
 ## Colaboração (fluxo de trabalho)
 

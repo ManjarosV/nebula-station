@@ -79,10 +79,10 @@ export const buildDefaultConfig = ({ profileName }) => ({
   keyboardShortcuts: true,
   setupDismissed: false,
   firstRunIntroSeen: false,
-  bootDurationMs: 1800,
+  bootDurationMs: 0,
   psLongPressMs: 620,
   preparationProgressDelayMs: 900,
-  preparationMinMs: 1200,
+  preparationMinMs: 0,
   appearance: {
     theme: 'dark',
     motion: true,
