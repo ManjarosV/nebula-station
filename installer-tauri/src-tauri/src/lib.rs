@@ -421,6 +421,27 @@ fn resolve_source_dir(opt: &InstallOptions, install_dir: &Path) -> Option<PathBu
             }
         }
     }
+    // 5) instalações existentes conhecidas (reinstalação/registro a partir do app já presente)
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(&local);
+        let known = [
+            base.join("Programs").join("NebulaStation"),
+            base.join("Programs").join("Nebula Station"),
+            base.join("Nebula Station"),
+            base.join("NebulaStation"),
+        ];
+        for c in known {
+            if is_valid_source(&c, install_dir) {
+                return Some(c);
+            }
+        }
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        let c = PathBuf::from(&pf).join("Nebula Station");
+        if is_valid_source(&c, install_dir) {
+            return Some(c);
+        }
+    }
     None
 }
 
@@ -512,6 +533,11 @@ fn launch_target(target: &Path) -> Result<(), String> {
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.spawn().map_err(|e| format!("falha ao iniciar app: {e}"))?;
     Ok(())
+}
+
+#[tauri::command]
+fn get_default_install_path() -> String {
+    default_install_path().to_string_lossy().to_string()
 }
 
 #[tauri::command]
@@ -614,15 +640,10 @@ async fn install_nebula(app: tauri::AppHandle, options: Option<InstallOptions>) 
                 copy_result?;
                 emit(&app, 72, "copy", "Arquivos copiados.");
             }
+        } else if looks_like_app_payload(&install_dir) {
+            emit(&app, 72, "source", "Instalacao existente detectada; atalhos/registro serao atualizados.");
         } else {
-            let readme = install_dir.join("LEIA-ME.txt");
-            if !readme.exists() {
-                let _ = std::fs::write(
-                    &readme,
-                    "Nebula Station foi registrado nesta pasta.\nColoque aqui os arquivos do app (Nebula Station.exe ou PS5Interface.exe) e execute o atalho.\n",
-                );
-            }
-            emit(&app, 72, "copy", "Estrutura pronta (sem payload embutido).");
+            return Err("Instalador sem payload embutido e nenhum app do Nebula Station foi encontrado nesta máquina. Baixe o instalador completo (com payload) ou aponte NEBULA_SOURCE_DIR para a pasta do app.".to_string());
         }
     }
 
@@ -650,7 +671,7 @@ async fn install_nebula(app: tauri::AppHandle, options: Option<InstallOptions>) 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![install_nebula, launch_nebula])
+        .invoke_handler(tauri::generate_handler![install_nebula, launch_nebula, get_default_install_path])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

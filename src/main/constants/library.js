@@ -22,7 +22,7 @@ export const PC_GAME_EMPTY_POLLS_TO_FINISH = 2;
 export const PC_GAME_GENERIC_NAMES = /^(launcher|game|application|setup|windows|linux|steam)$/i;
 export const PC_GAME_BINARY_DIRS = /^(bin|binaries|win64|win32|x64|x86|game)$/i;
 export const PC_GAME_INFO_TIMEOUT_MS = 8000;
-export const WINDOWS_EMULATOR = { id: 'windows', name: 'Linux' };
+export const WINDOWS_EMULATOR = { id: 'windows', name: process.platform === 'linux' ? 'Linux' : 'Windows' };
 
 export const FILE_BROWSER_HIDDEN_NAMES =
   /^(\$|System Volume Information$|Recovery$|PerfLogs$|Config\.Msi$|desktop\.ini$|thumbs\.db$|\.|lost\+found$)/i;

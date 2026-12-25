@@ -28,7 +28,7 @@ async function tauriListen<T = unknown>(event: string, handler: (payload: T) => 
   return () => {}
 }
 
-const APP = { name: 'Nebula Station', version: '0.10.5', defaultInstallDir: 'C:\\NebulaStation' }
+const APP = { name: 'Nebula Station', version: '0.10.5', fallbackInstallDir: 'C:\\NebulaStation' }
 const PERKS = [
   { k: 'Biblioteca unificada', v: 'PC + ROMs em um só lugar.' },
   { k: 'Visual de console', v: 'Navegação fluida por controle/teclado.' },
@@ -315,7 +315,12 @@ function Toggle({ label, hint, checked, onChange, disabled }: { label: string; h
 
 export default function App() {
   const reduced = useReducedMotion() ?? false
-  const [installDir, setInstallDir] = useState(APP.defaultInstallDir)
+  const [installDir, setInstallDir] = useState(APP.fallbackInstallDir)
+  useEffect(() => {
+    tauriInvoke<string>('get_default_install_path').then((p) => {
+      if (typeof p === 'string' && p.trim()) setInstallDir((prev) => (prev === APP.fallbackInstallDir ? p : prev))
+    }).catch(() => {})
+  }, [])
   const [desktopShortcut, setDesktopShortcut] = useState(true)
   const [launchAfter, setLaunchAfter] = useState(true)
   const [showOptions, setShowOptions] = useState(false)
@@ -325,7 +330,7 @@ export default function App() {
   const [message, setMessage] = useState('Tudo pronto para instalar o Nebula Station no seu PC.')
   const [error, setError] = useState<string | null>(null)
   const [log, setLog] = useState<string[]>([])
-  const [installPathFinal, setInstallPathFinal] = useState(APP.defaultInstallDir)
+  const [installPathFinal, setInstallPathFinal] = useState(APP.fallbackInstallDir)
 
   const canInstall = installDir.trim().length > 3 && state !== 'running'
   const busy = state === 'running'
@@ -543,9 +548,9 @@ export default function App() {
                         <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 focus-within:border-violet-300/30 focus-within:ring-1 focus-within:ring-violet-300/20">
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="flex-none text-white/35"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z" /></svg>
                           <input id="install-dir" value={installDir} onChange={(e) => setInstallDir(e.target.value)} disabled={busy}
-                            className="w-full bg-transparent text-[13px] text-white/90 outline-none placeholder:text-white/25 disabled:opacity-60" placeholder={APP.defaultInstallDir} spellCheck={false} />
+                            className="w-full bg-transparent text-[13px] text-white/90 outline-none placeholder:text-white/25 disabled:opacity-60" placeholder={APP.fallbackInstallDir} spellCheck={false} />
                         </div>
-                        <p className="mt-2 text-[11px] text-white/30">Padrão: {APP.defaultInstallDir}</p>
+                        <p className="mt-2 text-[11px] text-white/30">Padr?o: {installDir || APP.fallbackInstallDir}</p>
                       </div>
                       <div className="space-y-2.5">
                         <Toggle label="Criar atalho na área de trabalho" hint="Acesso rápido ao Nebula Station." checked={desktopShortcut} onChange={setDesktopShortcut} disabled={busy} />

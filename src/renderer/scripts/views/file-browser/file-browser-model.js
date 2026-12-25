@@ -3,13 +3,13 @@ export const FILE_BROWSER_PAGE_SIZE = 300;
 const START_PLACE_MATCHERS = {
   dir: (place) => place.kind === 'base' && /ROMs/.test(place.label),
   image: (place) => place.label === 'Imagens',
-  exe: (place) => place.kind === 'user' || place.kind === 'games' || place.kind === 'base',
+  exe: (place) => place.kind === 'games',
 };
 
 const DEFAULT_TITLES = {
   dir: 'Escolha a pasta',
   image: 'Escolha a imagem',
-  exe: 'Escolha o arquivo do jogo (AppImage, bin?rio, .sh...)',
+  exe: 'Escolha o executável do jogo',
 };
 
 const EMPTY_MESSAGES = {
@@ -18,19 +18,22 @@ const EMPTY_MESSAGES = {
 };
 
 const FILE_WORDS = {
-  exe: ['arquivo', 'arquivos'],
+  exe: ['executável', 'executáveis'],
   image: ['imagem', 'imagens'],
 };
 
-const NATIVE_PICKER_TITLES = { dir: 'Pasta de ROMs', image: 'Imagem' };
+const NATIVE_PICKER_TITLES = { dir: 'Pasta de ROMs', image: 'Imagem', exe: 'Executável do jogo' };
 
 export const findBaseName = (filePath) =>
-  filePath
+  String(filePath || '')
     .replace(/[\\/]+$/, '')
     .split(/[\\/]/)
     .pop();
 
-export const buildEntryPath = (dir, name) => `${dir.replace(/[\\/]+$/, '')}\\${name}`;
+export const buildEntryPath = (dir, name) => {
+  const sep = String(dir).includes('/') && !String(dir).includes('\\') ? '/' : '\\';
+  return `${String(dir).replace(/[\\/]+$/, '')}${sep}${name}`;
+};
 
 export const findStartPath = ({ mode, start, places }) =>
   start ||
@@ -54,15 +57,26 @@ export const formatEntryCount = (mode, entries) => {
   return `${dirCount} ${dirCount === 1 ? 'pasta' : 'pastas'}${filesText}`;
 };
 
-export const buildNativePickerOptions = (mode, dir) => ({
-  kind: mode === 'dir' ? 'folder' : 'file',
-  title: NATIVE_PICKER_TITLES[mode] || 'Arquivo do jogo',
-  defaultPath: dir,
-  filters:
-    mode === 'image'
-      ? [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
-      : [{ name: 'Arquivos de jogo (Linux)', extensions: ['AppImage','appimage','sh','run','bin','x86_64','x86','desktop','exe'] }],
-});
+export const buildNativePickerOptions = (mode, dir) => {
+  const isLinux = typeof process !== 'undefined' && process.platform === 'linux';
+  return {
+    kind: mode === 'dir' ? 'folder' : 'file',
+    title: NATIVE_PICKER_TITLES[mode] || 'Executável do jogo',
+    defaultPath: dir,
+    filters:
+      mode === 'image'
+        ? [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+        : isLinux
+          ? [
+              { name: 'Arquivos de jogo (Linux)', extensions: ['AppImage', 'appimage', 'sh', 'run', 'bin', 'x86_64', 'x86', 'desktop'] },
+              { name: 'Executável Windows (.exe)', extensions: ['exe'] },
+            ]
+          : [
+              { name: 'Executáveis', extensions: ['exe', 'lnk', 'bat', 'cmd', 'url'] },
+              { name: 'Todos os arquivos', extensions: ['*'] },
+            ],
+  };
+};
 
 export const listFileBrowserHints = (mode) => [
   ['a', 'Abrir'],

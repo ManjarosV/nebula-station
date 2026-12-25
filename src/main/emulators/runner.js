@@ -95,7 +95,7 @@ const startPcGame = ({ game, onExit, openWithShell }) => {
       }
       finish(-1, error.message);
     });
-    child.on('exit', (code) => { isChildAlive = false; if (code === 0) exitedCleanlyAt = Date.now(); });
+    child.on('exit', () => { isChildAlive = false; });
   } else {
     isChildAlive = false;
     openWithShell(exePath);

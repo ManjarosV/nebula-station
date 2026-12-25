@@ -1,4 +1,4 @@
-const WINDOWS_EMULATOR = { id: 'windows', name: 'Linux' };
+const NATIVE_EMULATOR = { id: 'windows', name: process.platform === 'linux' ? 'Linux' : 'Windows' };
 
 export const buildGamesById = (games) => new Map(games.map((game) => [game.id, game]));
 
@@ -12,7 +12,7 @@ export const findGameStats = (state, gameId) => state.stats.games[gameId] || {};
 export const findEmulatorForGame = (state, game) => {
   const system = findSystem(state, game.system);
   if (!system) return {};
-  if (game.native) return WINDOWS_EMULATOR;
+  if (game.native) return NATIVE_EMULATOR;
   const overrideId = findGameStats(state, game.id).emulator;
   return (
     system.emulators.find((emulator) => emulator.id === overrideId) ||
