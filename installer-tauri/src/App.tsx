@@ -44,72 +44,106 @@ function ReactiveMesh({ reduced }: { reduced: boolean }) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     let w = 0, h = 0, dpr = 1, raf = 0
-    let mx = -9999, my = -9999, tx = -9999, ty = -9999
-    const gap = 24
-    const dots: { ox: number; oy: number }[] = []
+    let mx = window.innerWidth * 0.35
+    let my = window.innerHeight * 0.45
+    let tx = mx, ty = my
+    let hasPointer = false
+    let t0 = performance.now()
+    const gap = 28
+    const dots: { ox: number; oy: number; ph: number }[] = []
     const build = () => {
       dots.length = 0
-      const cols = Math.ceil(w / gap) + 2
-      const rows = Math.ceil(h / gap) + 2
+      const cols = Math.ceil(w / gap) + 3
+      const rows = Math.ceil(h / gap) + 3
       const offX = (w - (cols - 1) * gap) / 2
       const offY = (h - (rows - 1) * gap) / 2
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) dots.push({ ox: offX + c * gap, oy: offY + r * gap })
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) dots.push({ ox: offX + c * gap, oy: offY + r * gap, ph: (r * 7 + c * 13) * 0.45 })
     }
     const resize = () => {
-      const parent = canvas.parentElement
-      if (!parent) return
-      w = parent.clientWidth; h = parent.clientHeight
+      const rect = canvas.getBoundingClientRect()
+      w = Math.floor(rect.width || canvas.parentElement?.clientWidth || window.innerWidth)
+      h = Math.floor(rect.height || canvas.parentElement?.clientHeight || window.innerHeight)
+      if (w < 10) w = window.innerWidth
+      if (h < 10) h = window.innerHeight
       dpr = Math.min(window.devicePixelRatio || 1, 2)
-      canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr)
-      canvas.style.width = w + 'px'; canvas.style.height = h + 'px'
+      canvas.width = Math.floor(w * dpr)
+      canvas.height = Math.floor(h * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       build()
     }
-    const onMove = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); tx = e.clientX - r.left; ty = e.clientY - r.top }
-    const onLeave = () => { tx = -9999; ty = -9999 }
+    const onMove = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); tx = e.clientX - r.left; ty = e.clientY - r.top; hasPointer = true }
+    const onLeave = () => { hasPointer = false }
     window.addEventListener('pointermove', onMove, { passive: true })
     window.addEventListener('pointerleave', onLeave, { passive: true })
     window.addEventListener('resize', resize)
     resize()
-    const render = (interactive: boolean) => {
+    // redraw a couple times to catch late layout
+    setTimeout(resize, 60)
+    setTimeout(resize, 250)
+    const render = (now: number) => {
       ctx.clearRect(0, 0, w, h)
-      if (interactive) { mx += (tx - mx) * 0.085; my += (ty - my) * 0.085 }
-      const radius = 190
+      const time = (now - t0) * 0.001
+      // idle ambient target moves in a slow orbit so background is alive even without mouse
+      const idleX = w * 0.35 + Math.cos(time * 0.45) * w * 0.18
+      const idleY = h * 0.45 + Math.sin(time * 0.38) * h * 0.16
+      const goalX = hasPointer ? tx : idleX
+      const goalY = hasPointer ? ty : idleY
+      mx += (goalX - mx) * 0.08
+      my += (goalY - my) * 0.08
+      const radius = 240
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i]
         const dx = d.ox - mx
         const dy = d.oy - my
         const dist = Math.sqrt(dx * dx + dy * dy) || 1
         const t = Math.max(0, 1 - dist / radius)
-        const pull = t * t * 26
-        const x = d.ox + (dx / dist) * pull
-        const y = d.oy + (dy / dist) * pull
-        const alpha = 0.05 + t * 0.78
-        const size = 1.1 + t * 2.8
-        ctx.fillStyle = `rgba(190, 168, 255, ${alpha.toFixed(3)})`
-        ctx.fillRect(x - size / 2, y - size / 2, size, size)
-        if (t > 0.08) {
-          const lineA = (t * 0.2).toFixed(3)
-          ctx.fillStyle = `rgba(139, 92, 246, ${lineA})`
-          ctx.fillRect(x - gap / 2, y - 0.25, gap, 0.5)
-          ctx.fillRect(x - 0.25, y - gap / 2, 0.5, gap)
-        }
+        const wave = Math.sin(time * 1.4 + d.ph) * 0.7
+        // base grid (always visible)
+        ctx.fillStyle = 'rgba(130, 105, 200, 0.16)'
+        ctx.fillRect(d.ox - 1.4, d.oy - 1.4, 2.8, 2.8)
+        ctx.fillStyle = 'rgba(120, 90, 200, 0.10)'
+        ctx.fillRect(d.ox - gap / 2, d.oy - 0.3, gap, 0.6)
+        ctx.fillRect(d.ox - 0.3, d.oy - gap / 2, 0.6, gap)
+        // reactive displaced pixel
+        const pull = t * t * 34
+        const px = d.ox + (dx / dist) * pull + wave * (0.4 + t * 1.2)
+        const py = d.oy + (dy / dist) * pull + Math.cos(time * 1.1 + d.ph) * (0.4 + t * 1.2)
+        const alpha = 0.18 + t * 0.90
+        const size = 2.4 + t * 4.2
+        ctx.fillStyle = `rgba(210, 185, 255, ${alpha.toFixed(3)})`
+        ctx.fillRect(px - size / 2, py - size / 2, size, size)
+        // brighter mesh lines near focus
+        const hA = (0.03 + t * 0.42).toFixed(3)
+        ctx.fillStyle = `rgba(175, 140, 255, ${hA})`
+        ctx.fillRect(px - gap / 2, py - 0.45, gap, 0.9)
+        ctx.fillRect(px - 0.45, py - gap / 2, 0.9, gap)
       }
-      if (interactive && mx > -5000) {
-        const g = ctx.createRadialGradient(mx, my, 0, mx, my, radius * 1.25)
-        g.addColorStop(0, 'rgba(139,92,246,0.16)')
-        g.addColorStop(0.45, 'rgba(124,92,255,0.06)')
-        g.addColorStop(1, 'rgba(124,92,255,0)')
-        ctx.fillStyle = g
-        ctx.fillRect(mx - radius * 1.3, my - radius * 1.3, radius * 2.6, radius * 2.6)
-      }
+      // glow follows focus point
+      const g = ctx.createRadialGradient(mx, my, 0, mx, my, radius * 1.35)
+      g.addColorStop(0, 'rgba(140, 100, 255, 0.26)')
+      g.addColorStop(0.35, 'rgba(124, 80, 255, 0.12)')
+      g.addColorStop(1, 'rgba(124, 80, 255, 0)')
+      ctx.fillStyle = g
+      ctx.fillRect(mx - radius * 1.4, my - radius * 1.4, radius * 2.8, radius * 2.8)
+      raf = requestAnimationFrame(render)
     }
-    if (reduced) { render(false); return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerleave', onLeave); window.removeEventListener('resize', resize) } }
-    const loop = () => { render(true); raf = requestAnimationFrame(loop) }
-    raf = requestAnimationFrame(loop)
+    if (reduced) {
+      // static but visible grid
+      ctx.clearRect(0, 0, w, h)
+      for (let i = 0; i < dots.length; i++) {
+        const d = dots[i]
+        ctx.fillStyle = 'rgba(130, 105, 200, 0.18)'
+        ctx.fillRect(d.ox - 1.4, d.oy - 1.4, 2.8, 2.8)
+        ctx.fillStyle = 'rgba(120, 90, 200, 0.10)'
+        ctx.fillRect(d.ox - gap / 2, d.oy - 0.3, gap, 0.6)
+        ctx.fillRect(d.ox - 0.3, d.oy - gap / 2, 0.6, gap)
+      }
+      return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerleave', onLeave); window.removeEventListener('resize', resize) }
+    }
+    raf = requestAnimationFrame(render)
     return () => { cancelAnimationFrame(raf); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerleave', onLeave); window.removeEventListener('resize', resize) }
   }, [reduced])
-  return <canvas id="nebula-mesh" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
+  return <canvas id="nebula-mesh" className="absolute inset-0 h-full w-full" aria-hidden="true" style={{ zIndex: 2, pointerEvents: 'none' }} />
 }
 
 function Stars() {
