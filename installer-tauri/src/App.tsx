@@ -566,24 +566,14 @@ export default function App() {
                 )}
               </AnimatePresence>
 
-              {/* log (small, during/after install) */}
-              {(busy || done || state === 'error') && log.length > 0 && (
-                <details className="mt-5 group">
-                  <summary className="cursor-pointer list-none text-[11px] text-white/35 hover:text-white/60 select-none">
-                    <span className="inline-flex items-center gap-2"><span className="inline-block transition-transform group-open:rotate-90">▸</span>Detalhes da instalação</span>
-                  </summary>
-                  <div className="mt-2 max-h-28 overflow-auto rounded-xl border border-white/[0.06] bg-black/30 px-3 py-2 font-mono text-[10px] leading-relaxed text-white/45">
-                    {log.slice(-8).map((l, i) => <div key={i} className="whitespace-pre-wrap break-words">{l}</div>)}
-                  </div>
-                </details>
-              )}
+              
             </div>
           </section>
         </main>
 
         <footer className="flex items-center justify-between gap-4 border-t border-white/[0.06] pt-4 text-[10px] tracking-wide text-white/25">
           <span>© 2026 Nebula Station • ManjarosV & isplay136</span>
-          <span>Instalador gráfico seguro (sem NSIS)</span>
+          <span>Windows 10/11 x64</span>
         </footer>
       </div>
     </div>
