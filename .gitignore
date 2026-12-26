@@ -1,6 +1,7 @@
 node_modules/
 app/
 dist/
+release/
 release-payload/
 
 # Dados locais / runtime (não versionar)
@@ -12,9 +13,12 @@ data/
 *.tmp
 .claude/
 
-# Staging de release e capturas temporárias
-/release-payload/
+# Staging de release e capturas temporarias
 /1/
+
+# Instaladores/artefatos locais (nao versionar)
+Nebula-Station-Setup*.exe
+assets/nebula-demo-small.gif
 
 # installer tauri
 installer-tauri/node_modules/
