@@ -50,7 +50,21 @@ export const buildAppearanceRows = (context) => {
       desc: 'Ícones (como no PS5, com L2/R2 nas pontas) ou os nomes Jogos, Biblioteca, Coleções e Troféus.',
       options: [
         { v: 'icons', l: 'Ícones' },
-        { v: 'labels', l: 'Nomes' },
+        {
+      type: 'select',
+      label: 'Modo de desempenho',
+      desc: 'PC fraco: desliga partículas e animações do fundo para ficar mais leve. Completo mantém o visual total.',
+      options: [
+        { v: 'full', l: 'Completo' },
+        { v: 'low', l: 'PC fraco (leve)' },
+      ],
+      get: () => appearance.performance || 'full',
+      set: (value) => {
+        appearance.performance = value;
+      },
+      after: applyAppearance,
+    },
+    { v: 'labels', l: 'Nomes' },
       ],
       get: () => (appearance.topNav === 'labels' ? 'labels' : 'icons'),
       set: (value) => {

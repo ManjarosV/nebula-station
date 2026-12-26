@@ -10,12 +10,12 @@ const TAU = Math.PI * 2;
 
 export const PARTICLE_BUDGETS = {
   background: {
-    light: { orbs: 22, sparkles: 0, waves: 0 },
-    full: { orbs: 34, sparkles: 40, waves: 0 },
+    light: { orbs: 18, sparkles: 10, waves: 0 },
+    full: { orbs: 28, sparkles: 36, waves: 0 },
   },
   welcome: {
-    light: { orbs: 26, sparkles: 20, waves: 0 },
-    full: { orbs: 42, sparkles: 80, waves: 0 },
+    light: { orbs: 22, sparkles: 18, waves: 0 },
+    full: { orbs: 36, sparkles: 70, waves: 0 },
   },
 };
 
@@ -26,23 +26,23 @@ const randomBetween = (min, max, random = Math.random) => min + random() * (max 
 export const createOrb = ({ width, height, isInitial, random = Math.random }) => ({
   baseX: random() * width,
   y: isInitial ? random() * height : height + RESPAWN_MARGIN_PX,
-  radius: randomBetween(5, 20, random),
-  riseSpeed: randomBetween(5, 18, random),
-  swayAmplitude: randomBetween(12, 46, random),
-  swaySpeed: randomBetween(0.15, 0.45, random),
-  alpha: randomBetween(0.06, 0.3, random),
+  radius: randomBetween(6, 22, random),
+  riseSpeed: randomBetween(4, 12, random),
+  swayAmplitude: randomBetween(10, 38, random),
+  swaySpeed: randomBetween(0.10, 0.32, random),
+  alpha: randomBetween(0.05, 0.22, random),
   phase: random() * TAU,
 });
 
 export const createSparkle = ({ width, height, isInitial, random = Math.random }) => ({
   baseX: random() * width,
   y: isInitial ? random() * height : height + RESPAWN_MARGIN_PX,
-  radius: randomBetween(1, 2.6, random),
-  riseSpeed: randomBetween(3, 11, random),
-  orbitRadius: randomBetween(4, 18, random),
-  orbitSpeed: randomBetween(0.3, 0.9, random),
-  twinkleSpeed: randomBetween(1.2, 3.2, random),
-  alpha: randomBetween(0.35, 0.9, random),
+  radius: randomBetween(1, 2.4, random),
+  riseSpeed: randomBetween(2, 8, random),
+  orbitRadius: randomBetween(4, 16, random),
+  orbitSpeed: randomBetween(0.18, 0.6, random),
+  twinkleSpeed: randomBetween(0.8, 2.2, random),
+  alpha: randomBetween(0.28, 0.75, random),
   phase: random() * TAU,
 });
 
@@ -97,14 +97,16 @@ const createGlowSprite = (stops) => {
 
 const createSprites = () => ({
   orb: createGlowSprite([
-    [0, 'rgba(255,255,255,1)'],
-    [0.2, 'rgba(216,180,254,0.7)'],
-    [1, 'rgba(168,85,247,0)'],
+    [0, 'rgba(245,240,255,1)'],
+    [0.18, 'rgba(196,170,255,0.72)'],
+    [0.45, 'rgba(139,92,246,0.28)'],
+    [1, 'rgba(109,40,217,0)'],
   ]),
   sparkle: createGlowSprite([
-    [0, 'rgba(255,255,255,1)'],
-    [0.35, 'rgba(233,213,255,0.9)'],
-    [1, 'rgba(192,132,252,0)'],
+    [0, 'rgba(255,252,255,1)'],
+    [0.3, 'rgba(221,200,255,0.85)'],
+    [0.6, 'rgba(167,139,250,0.25)'],
+    [1, 'rgba(124,58,237,0)'],
   ]),
 });
 

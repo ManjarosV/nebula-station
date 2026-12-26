@@ -90,6 +90,7 @@ export const buildDefaultConfig = ({ profileName }) => ({
     backgroundStyle: 'normal',
     coverArt: true,
     topNav: 'icons',
+    performance: 'full',
   },
   trophies: {
     tierMode: 'points',

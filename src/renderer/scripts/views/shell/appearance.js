@@ -28,9 +28,11 @@ export const applyAppearance = () => {
   const bodyClasses = document.body.classList;
   bodyClasses.toggle('nav-icons', appearance.topNav !== 'labels');
   renderTabHints();
+  const lowPerf = appearance.performance === 'low';
   bodyClasses.toggle('theme-light', appearance.theme === 'light');
-  bodyClasses.toggle('no-motion', appearance.motion === false);
+  bodyClasses.toggle('no-motion', appearance.motion === false || lowPerf);
   bodyClasses.toggle('no-covers', appearance.coverArt === false);
+  bodyClasses.toggle('perf-low', lowPerf);
   const backgroundStyle = resolveBackgroundStyle(appearance);
   for (const style of BACKGROUND_STYLES)
     bodyClasses.toggle(`bg-${style}`, style === backgroundStyle);

@@ -33,8 +33,10 @@ export const resolveParticleLevel = (config) => {
   return PARTICLE_LEVELS.includes(value) ? value : 'full';
 };
 
+export const isLowPerfMode = (config) => config?.appearance?.performance === 'low';
+
 export const isParticlesEnabled = (config) =>
-  resolveParticleLevel(config) !== 'off' && config.appearance?.theme !== 'light';
+  !isLowPerfMode(config) && resolveParticleLevel(config) !== 'off' && config.appearance?.theme !== 'light';
 
 export const listComboButtons = (combo) => combo?.buttons || [];
 
