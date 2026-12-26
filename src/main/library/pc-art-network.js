@@ -138,8 +138,8 @@ const searchSteamAppId = async (title) => {
 
 const steamUrlsForAppId = (appId) => ([
   `${STEAM_CDN}/${appId}/library_hero.jpg`,
+  `${STEAM_CDN}/${appId}/library_hero_2x.jpg`,
   `${STEAM_CDN}/${appId}/page_bg_generated_v6b.jpg`,
-  `${STEAM_CDN}/${appId}/library_600x900.jpg`,
   `${STEAM_CDN}/${appId}/header.jpg`,
 ]);
 
@@ -179,7 +179,9 @@ const trySteamGridDb = async (game, apiKey) => {
     if (!artResp.ok) continue;
     const artData = await artResp.json();
     const items = Array.isArray(artData?.data) ? artData.data : [];
-    const urls = items.map((it) => it?.url).filter(Boolean).slice(0, 6);
+    // Prefer highest resolution (4K first) when available.
+    const sorted = [...items].sort((a, b) => ((b?.width || 0) * (b?.height || 0)) - ((a?.width || 0) * (a?.height || 0)));
+    const urls = sorted.map((it) => it?.url).filter(Boolean).slice(0, 6);
     if (await tryUrls(game.id, urls, { headers: { 'User-Agent': 'Mozilla/5.0 NebulaStation/1.0' } })) return true;
   }
   return false;
