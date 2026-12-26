@@ -1,6 +1,6 @@
 [package]
 name = "nebula-station-setup"
-version = "0.10.5"
+version = "1.0.0"
 description = "Nebula Station Setup"
 authors = ["ManjarosV"]
 edition = "2021"

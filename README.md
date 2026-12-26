@@ -9,7 +9,12 @@
   <img alt="Plataforma" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0a84ff">
   <img alt="Stack" src="https://img.shields.io/badge/stack-Electron%20%2B%20Node.js-7c5cff">
   <img alt="Licença" src="https://img.shields.io/badge/license-MIT-2ea043">
-  <img alt="Versão" src="https://img.shields.io/badge/version-0.10.24-8a8f98">
+  <img alt="Versão" src="https://img.shields.io/badge/version-1.0.0-8a8f98">
+</p>
+
+<p align="center">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-release%20dispon%C3%ADvel-2ea043?logo=windows&logoColor=white">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-em%20desenvolvimento%20(parceiro)-f59e0b?logo=linux&logoColor=white">
 </p>
 
 <p align="center">
@@ -19,9 +24,11 @@
 </p>
 
 <p align="center">
-  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station" width="900">
+  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station no Windows" width="900">
   <br/>
-  <sub>Nebula Station em ação (Windows) — navegação real na interface.</sub>
+  <img alt="GIF Windows" src="https://img.shields.io/badge/GIF-gravado%20no%20Windows-0078D6?logo=windows&logoColor=white">
+  <br/>
+  <sub>Demo gravado no <b>Windows</b> — navegação real na interface. A versão Linux está em desenvolvimento pelo parceiro.</sub>
 </p>
 
 ---
@@ -47,8 +54,8 @@ Este é o repositório único do projeto, com desenvolvimento das versões **Win
 
 Baixe os artefatos publicados na página de releases:
 
-- **Windows**: instalador `Nebula-Station-Setup-Windows.exe` (Tauri) — https://github.com/ManjarosV/nebula-station/releases/latest
-- **Linux**: pacotes gerados pelo projeto (AppImage / pacman, alvo Arch). Veja os assets disponíveis nas releases: https://github.com/ManjarosV/nebula-station/releases
+- **Windows (disponível nesta release)**: instalador `Nebula-Station-Setup-Windows.exe` (Tauri) — https://github.com/ManjarosV/nebula-station/releases/latest
+- **Linux (em desenvolvimento, parceiro)**: pacotes (AppImage / pacman, alvo Arch) serão publicados quando a versão Linux estiver pronta. O código-fonte já está neste repositório.
 
 ## Rodar a partir do código
 
@@ -66,7 +73,7 @@ Modo dev: `npm run dev`.
 - **Windows (instalador, Tauri)**: `npm run installer:build` (saída em `installer-tauri/src-tauri/target/release/`).
 - **Linux (Electron Builder)**: `npm run build:linux` (AppImage) / `npm run build:linux:dir` (diretório, para smoke test). O alvo Linux do projeto é Arch (AppImage/pacman), conforme `build.linux` no `package.json`.
 
-> Nota: o auto-update é focado no Windows. No Linux, atualize pelo pacote/release.
+> Nota: a release **v1.0.0 é somente Windows**. O auto-update é focado no Windows. A versão Linux segue em desenvolvimento pelo parceiro (código neste repo).
 
 ## Estrutura
 

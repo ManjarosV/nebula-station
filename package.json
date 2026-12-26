@@ -1,7 +1,7 @@
 {
   "name": "nebula-station",
   "productName": "Nebula Station",
-  "version": "0.10.24",
+  "version": "1.0.0",
   "description": "Central de jogos para PC com visual de console: detecta jogos instalados e ROMs, com boot animado e navegação por controle/teclado. Windows + Linux.",
   "type": "module",
   "main": "src/main/index.js",
