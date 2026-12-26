@@ -1,4 +1,4 @@
-const NATIVE_EMULATOR = { id: 'windows', name: process.platform === 'linux' ? 'Linux' : 'Windows' };
+const NATIVE_EMULATOR = { id: 'windows', name: (typeof process !== 'undefined' && process.platform === 'linux') ? 'Linux' : 'Windows' };
 
 export const buildGamesById = (games) => new Map(games.map((game) => [game.id, game]));
 
