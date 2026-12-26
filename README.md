@@ -13,9 +13,15 @@
 </p>
 
 <p align="center">
-  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station aberto" width="820">
+  <a href="https://github.com/ManjarosV/nebula-station/releases/latest">
+    <img alt="Download" src="https://img.shields.io/badge/download-Nebula--Station--Setup--Windows.exe-7c5cff?style=for-the-badge">
+  </a>
+</p>
+
+<p align="center">
+  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station" width="900">
   <br/>
-  <sub>Nebula Station aberto (Windows) — navegação real na interface.</sub>
+  <sub>Nebula Station em ação (Windows) — navegação real na interface.</sub>
 </p>
 
 ---
@@ -24,103 +30,60 @@
 
 **Nebula Station** é um launcher open-source que reúne jogos de PC e jogos retro (ROMs/emuladores) em uma única interface com navegação de console. O foco é "modo console" no PC: ligar, navegar pelo controle/teclado e jogar.
 
-Este é o **repositório único** do projeto, unificando o desenvolvimento das versões **Windows** e **Linux** em uma base só (cross-platform).
+Este é o **repositório único** do projeto, unificando o desenvolvimento das versões **Windows** e **Linux** em um só lugar (histórico preservado).
 
-- **Windows:** [ManjarosV](https://github.com/ManjarosV)
-- **Linux:** [isplay136](https://github.com/Isplay136)
+## Destaques
 
-## O que faz
+- **Home estilo console**: jogos, apps e pastas com navegação por teclado/controle.
+- **Biblioteca**: detecção automática (Steam + ROMs) e capas/arte.
+- **Coleções e Troféus**: organização e acompanhamento.
+- **RetroAchievements**: login integrado para emuladores compatíveis.
+- **Otimizações (Windows)**: modo jogo, energia, limpeza de RAM e encerramento de processos em segundo plano.
+- **Instalador Windows**: setup leve com atalho e desinstalador.
 
-- **Escaneia e lista jogos de PC** (Steam, Epic, Ubisoft, GOG, etc. quando detectáveis).
-- **Escaneia ROMs** por pastas configuradas e abre com o emulador definido por sistema.
-- **Busca capas/arte automaticamente** (ex.: SteamGridDB) e guarda em cache local.
-- **Interface "console-like"**: navegação por teclado/controle, atalhos e fluxo rápido.
-- **Configurações persistentes** em JSON (tema, pastas, preferências, etc.).
+## Download
 
-## Preview
+- **Windows (instalador):** [Nebula-Station-Setup-Windows.exe](https://github.com/ManjarosV/nebula-station/releases/latest)
+- Releases: https://github.com/ManjarosV/nebula-station/releases
 
-<p align="center">
-  <img src="assets/nebula-demo.gif" alt="Demo do Nebula Station" width="820">
-</p>
+## Como rodar (dev)
 
-> O GIF acima mostra o Nebula Station aberto sendo navegado na interface (Windows).
-
-## Requisitos
-
-- **Node.js 18+** (recomendado: 20+)
-- **npm**
-- Windows 10/11 ou Linux
-- (Opcional) SteamGridDB API key para capas
-- (Opcional, para build do instalador) toolchain **Rust/Tauri**
-
-## Como rodar
+Requisitos: **Node.js 20+** e npm.
 
 ```bash
 npm install
 npm start
 ```
 
-Modo dev (com DevTools):
-
-```bash
-npm run dev
-```
-
-## Build / Instalador
-
-App (Electron):
+## Build (Windows)
 
 ```bash
 npm run build
 ```
 
-Instalador temático (Tauri, Windows):
-
-```bash
-cd installer-tauri
-npm install
-npm run tauri:dev     # modo dev
-npm run tauri:build   # gera o executável do instalador
-```
+O instalador (NSIS) é gerado via `electron-builder` (config em `package.json`). O projeto também inclui um instalador Tauri em `installer-tauri/`.
 
 ## Estrutura (visão rápida)
 
-- `src/main` — processo principal (Electron) + IPC handlers
-- `src/main/scanners` — detectores/scan (Steam/Epic/ROMs/...)
-- `src/main/services` — integrações (ex.: SteamGridDB)
-- `src/preload` — bridge segura (contextBridge) para o renderer
-- `src/renderer` — UI (HTML/CSS/JS)
-- `data` — config/cache locais (gerados em runtime; não versionar segredos)
-- `installer-tauri` — instalador temático do app (Tauri + React)
-- `docs` — notas técnicas e plano de refatoração
-
-## Configuração e cache
-
-- Config do usuário: `data/config.json` (gerado automaticamente a partir de defaults)
-- Cache: `data/cache/` (capas, índices, etc.)
-
-O projeto já inclui regras de `.gitignore` para evitar commitar caches e arquivos locais.
-
-## Atualização (auto-update)
-
-O app usa `electron-updater` com provider GitHub (`ManjarosV/nebula-station`).
-
-- Na inicialização (app empacotado, Windows), se `updates.enabled` e `updates.checkOnStartup` estiverem ativos, ele checa o `latest.yml` do release mais recente.
-- Se houver versão nova, mostra um banner na interface (não baixa sozinho). O usuário clica **Baixar** -> download com progresso -> **Reiniciar e instalar**.
-- O auto-update instala pelo artefato NSIS apontado no `latest.yml`.
+- `src/main` - processo principal (Electron): scanners, launchers, emuladores, auto-update.
+- `src/preload` - bridge segura (IPC).
+- `src/renderer` - UI (HTML/CSS/JS).
+- `data/` - config e banco local.
+- `assets/` - logos, capas e ícones.
+- `installer-tauri/` - instalador (Tauri) para Windows.
 
 ## Scripts
 
-- `npm start` — inicia o app
-- `npm run dev` — inicia com `--dev`
-- `npm run build` — build (electron-builder)
-- `npm run lint` — lint
-- `npm run format` — prettier (write)
-- `npm test` — testes (node --test)
+- `npm start` - inicia o app
+- `npm run dev` - inicia com `--dev`
+- `npm run build` - build (electron-builder)
+- `npm run lint` - lint
+- `npm run format` - prettier
+- `npm test` - testes (node --test)
 
 ## Contribuindo
 
-Ideias, issues e PRs são bem-vindos. Se for mexer em algo maior, abra uma issue antes para alinhar o caminho.
+Ideias, issues e PRs são bem-vindos. Para mudanças maiores, abra uma issue antes para alinhar o caminho.
 
 ## Licença
 
