@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { app, powerMonitor } from 'electron';
-import { isWindows as IS_WINDOWS, isLinux as IS_LINUX } from '../platform/index.js';
+import { isWindows as IS_WINDOWS, isLinux as IS_LINUX, applyLinuxGpuFixes } from '../platform/index.js';
 
 // VM/RDP environments often fail spawning Chromium's GPU process (error_code=18 -> FATAL).
 // In-process GPU keeps rendering working without the separate GPU process.
@@ -11,6 +11,7 @@ if (IS_WINDOWS) {
   app.commandLine.appendSwitch('disable-gpu-sandbox');
   app.commandLine.appendSwitch('disable-direct-composition');
 }
+applyLinuxGpuFixes(app);
 import {
   DATA_DIR_NAME,
   DATA_FILES,
