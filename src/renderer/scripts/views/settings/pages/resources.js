@@ -1,5 +1,5 @@
-﻿import { settingActionRow } from '../setting-rows.js';
-import { invokeMain } from '../../core/api.js';
+import { settingActionRow } from '../setting-rows.js';
+import { invokeMain } from '../../../core/api.js';
 
 const RESOURCES = [
   { label: 'DuckStation (PS1) - site oficial', desc: 'Emulador de PlayStation 1', url: 'https://www.duckstation.org/' },
