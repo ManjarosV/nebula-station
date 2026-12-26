@@ -153,7 +153,7 @@ const renderAccountHead = (status) => {
   if (!status.connected) {
     return (
       `<div class="ra-head off"><div class="ra-avatar">${ICONS.trophy}</div><div><div class="ra-k">Não conectado</div>` +
-      `<div class="ra-pts">Entre com sua conta do retroachievements.org: o PS5 Emu Shell configura e loga a conta em todos os emuladores compatíveis.</div></div></div>`
+      `<div class="ra-pts">Entre com sua conta do retroachievements.org: o Nebula Station configura e loga a conta em todos os emuladores compatíveis.</div></div></div>`
     );
   }
   const avatar = raAvatarUrl ? `<img src="${escapeHtml(raAvatarUrl)}" alt="">` : ICONS.user;

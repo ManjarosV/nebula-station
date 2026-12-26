@@ -222,7 +222,7 @@ const addKillListProgram = async (context, optimize) => {
 const restoreKillList = async (context, optimize) => {
   const isConfirmed = await openConfirm(
     'Restaurar lista?',
-    'A lista de programas volta ao padrão do PS5 Emu Shell.',
+    'A lista de programas volta ao padrão do Nebula Station.',
     { ok: 'Restaurar' },
   );
   if (!isConfirmed) return;

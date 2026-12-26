@@ -312,7 +312,7 @@ export const buildSetupRows = (context) => {
       style: 'action',
       icon: ICONS.refresh,
       label: 'Sincronizar pastas dos emuladores',
-      desc: 'Baixou ou atualizou um emulador por fora? Extraia na pasta dele em cores/... e sincronize: o PS5 Emu Shell acha o arquivo executável e lê a versão.',
+      desc: 'Baixou ou atualizou um emulador por fora? Extraia na pasta dele em cores/... e sincronize: o Nebula Station acha o arquivo executável e lê a versão.',
       run: () => syncFolders(context),
     },
     ...status.emulators.map((emulator) => buildEmulatorRow(context, emulator)),
