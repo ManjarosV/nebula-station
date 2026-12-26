@@ -80,7 +80,7 @@ Modo dev: `npm run dev`.
 ## Scripts úteis
 
 - `npm start` / `npm run dev` — iniciar o app
-- `npm run build:win` — build Windows (Electron Builder)
+- `npm run build:win:dir` — empacota Windows (Electron Builder, diretório)
 - `npm run build:linux` / `npm run build:linux:dir` — build Linux
 - `npm run installer:build` — instalador Windows (Tauri)
 - `npm run lint` / `npm run format` / `npm test`
