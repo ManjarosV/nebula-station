@@ -1,0 +1,61 @@
+name: Build Linux Installer (GUI)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "installer-linux/**"
+      - ".github/workflows/build-linux-installer.yml"
+
+jobs:
+  build-linux-installer:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev patchelf xdg-utils
+
+      - name: Install frontend deps
+        working-directory: installer-linux
+        run: npm install
+
+      - name: Build Tauri installer
+        working-directory: installer-linux
+        run: npm run tauri build -- --bundles deb,appimage
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist-installer
+          find installer-linux/src-tauri/target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.rpm" \) -exec cp {} dist-installer/ \; || true
+          BIN="installer-linux/src-tauri/target/release/nebula-station-setup-linux"
+          if [ ! -f "$BIN" ]; then BIN="installer-linux/src-tauri/target/release/nebula-station-setup"; fi
+          if [ -f "$BIN" ]; then cp "$BIN" dist-installer/Nebula-Station-Setup-Linux.bin && chmod +x dist-installer/Nebula-Station-Setup-Linux.bin; fi
+          ls -lah dist-installer
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nebula-linux-installer
+          path: dist-installer/*
+
+      - name: Attach to v1.0.0 release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.0.0 dist-installer/* --clobber --repo "${{ github.repository }}"
