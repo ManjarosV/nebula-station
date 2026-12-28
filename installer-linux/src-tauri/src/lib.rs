@@ -763,6 +763,16 @@ async fn install_nebula(app: tauri::AppHandle, options: Option<InstallOptions>) 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Workaround for black/blank screen on some Linux GPU/WebKitGTK setups.
+    #[cfg(not(windows))]
+    {
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+        if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+            // keep compositing on by default; only DMABUF off fixes most black screens
+        }
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![install_nebula, launch_nebula, get_default_install_path])
         .run(tauri::generate_context!())
