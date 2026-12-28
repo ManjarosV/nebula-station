@@ -28,7 +28,8 @@ async function tauriListen<T = unknown>(event: string, handler: (payload: T) => 
   return () => {}
 }
 
-const APP = { name: 'Nebula Station', version: '0.10.5', fallbackInstallDir: 'C:\\NebulaStation' }
+const APP = { name: 'Nebula Station', version: '1.0.1', author: 'Isplay136', github: 'https://github.com/Isplay136' }
+const DEFAULT_DIR = isWindows() ? 'C:\\NebulaStation' : joinPath(homeDir() || '~', '.local', 'share', 'NebulaStation')
 const PERKS = [
   { k: 'Biblioteca unificada', v: 'PC + ROMs em um só lugar.' },
   { k: 'Visual de console', v: 'Navegação fluida por controle/teclado.' },
@@ -315,10 +316,10 @@ function Toggle({ label, hint, checked, onChange, disabled }: { label: string; h
 
 export default function App() {
   const reduced = useReducedMotion() ?? false
-  const [installDir, setInstallDir] = useState(APP.fallbackInstallDir)
+  const [installDir, setInstallDir] = useState(DEFAULT_DIR)
   useEffect(() => {
     tauriInvoke<string>('get_default_install_path').then((p) => {
-      if (typeof p === 'string' && p.trim()) setInstallDir((prev) => (prev === APP.fallbackInstallDir ? p : prev))
+      if (typeof p === 'string' && p.trim()) setInstallDir((prev) => (prev === DEFAULT_DIR ? p : prev))
     }).catch(() => {})
   }, [])
   const [desktopShortcut, setDesktopShortcut] = useState(true)
@@ -330,7 +331,7 @@ export default function App() {
   const [message, setMessage] = useState('Tudo pronto para instalar o Nebula Station no seu PC.')
   const [error, setError] = useState<string | null>(null)
   const [log, setLog] = useState<string[]>([])
-  const [installPathFinal, setInstallPathFinal] = useState(APP.fallbackInstallDir)
+  const [installPathFinal, setInstallPathFinal] = useState(DEFAULT_DIR)
 
   const canInstall = installDir.trim().length > 3 && state !== 'running'
   const busy = state === 'running'
@@ -442,14 +443,14 @@ export default function App() {
               <p className="text-[11px] text-white/40">Instalador oficial • v{APP.version}</p>
             </div>
           </div>
-          <a href="https://github.com/ManjarosV" target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-2 rounded-full border border-violet-300/15 bg-white/[0.03] px-3 py-1.5 text-[11px] text-white/55 hover:text-violet-100 hover:border-violet-300/35 hover:bg-violet-400/[0.08] transition" title="github.com/ManjarosV">
+          <a href="https://github.com/Isplay136" target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-2 rounded-full border border-violet-300/15 bg-white/[0.03] px-3 py-1.5 text-[11px] text-white/55 hover:text-violet-100 hover:border-violet-300/35 hover:bg-violet-400/[0.08] transition" title="github.com/Isplay136">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" style={{imageRendering:'pixelated'}} shapeRendering="crispEdges">
               <path d="M5 1h6v1h2v1h1v2h1v6h-1v2h-1v1h-2v1h-1v-2h1v-1h1v-1h1V6h-1V4h-1V3H6v1H5v2H4v5h1v1h1v1h1v2H6v-1H4v-1H3v-2H2V5h1V3h1V2h1V1z"/>
               <path d="M6 11h1v1h2v-1h1v2H9v1H7v-1H6v-2z"/>
               <rect x="5" y="5" width="1" height="1"/><rect x="10" y="5" width="1" height="1"/>
               <rect x="6" y="7" width="4" height="1"/>
             </svg>
-            <span style={{fontFamily:'ui-monospace, Consolas, monospace', letterSpacing:'0.12em', fontWeight:700}}>ManjarosV</span>
+            <span style={{fontFamily:'ui-monospace, Consolas, monospace', letterSpacing:'0.12em', fontWeight:700}}>Isplay136</span>
           </a>
         </header>
 
@@ -553,9 +554,9 @@ export default function App() {
                         <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 focus-within:border-violet-300/30 focus-within:ring-1 focus-within:ring-violet-300/20">
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="flex-none text-white/35"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z" /></svg>
                           <input id="install-dir" value={installDir} onChange={(e) => setInstallDir(e.target.value)} disabled={busy}
-                            className="w-full bg-transparent text-[13px] text-white/90 outline-none placeholder:text-white/25 disabled:opacity-60" placeholder={APP.fallbackInstallDir} spellCheck={false} />
+                            className="w-full bg-transparent text-[13px] text-white/90 outline-none placeholder:text-white/25 disabled:opacity-60" placeholder={isWindows() ? 'C:\\NebulaStation' : joinPath(homeDir() || '~', '.local', 'share', 'NebulaStation')} spellCheck={false} />
                         </div>
-                        <p className="mt-2 text-[11px] text-white/30">Padr?o: {installDir || APP.fallbackInstallDir}</p>
+                        <p className="mt-2 text-[11px] text-white/30">Padrão: {installDir || (isWindows() ? 'C:\\NebulaStation' : joinPath(homeDir() || '~', '.local', 'share', 'NebulaStation'))}</p>
                       </div>
                       <div className="space-y-2.5">
                         <Toggle label="Criar atalho na área de trabalho" hint="Acesso rápido ao Nebula Station." checked={desktopShortcut} onChange={setDesktopShortcut} disabled={busy} />
@@ -572,7 +573,7 @@ export default function App() {
         </main>
 
         <footer className="flex items-center justify-between gap-4 border-t border-white/[0.06] pt-4 text-[10px] tracking-wide text-white/25">
-          <span>© 2026 Nebula Station • ManjarosV & isplay136</span>
+          <span>© 2026 Nebula Station • Isplay136</span>
           <span>Windows 10/11 x64 • Linux x64</span>
         </footer>
       </div>
