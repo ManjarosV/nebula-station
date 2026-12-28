@@ -28,7 +28,7 @@ async function tauriListen<T = unknown>(event: string, handler: (payload: T) => 
   return () => {}
 }
 
-const APP = { name: 'Nebula Station', version: '1.0.2', author: 'Isplay136', github: 'https://github.com/Isplay136' }
+const APP = { name: 'Nebula Station', version: '1.0.3', author: 'Isplay136', github: 'https://github.com/Isplay136' }
 const DEFAULT_DIR = isWindows() ? 'C:\\NebulaStation' : joinPath(homeDir() || '~', '.local', 'share', 'NebulaStation')
 const PERKS = [
   { k: 'Biblioteca unificada', v: 'PC + ROMs em um só lugar.' },
