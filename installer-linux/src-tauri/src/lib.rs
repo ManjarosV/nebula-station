@@ -270,15 +270,23 @@ fn extract_embedded_payload_to(install_dir: &Path, app: &tauri::AppHandle) -> Re
 // -------- Linux download + install helpers --------
 #[cfg(not(windows))]
 fn http_get(url: &str) -> Result<String, String> {
-    // use curl then wget
-    let cmd = format!("curl -fsSL -H {ua} {url} 2>/dev/null || wget -qO- --header={ua} {url}",
-        ua = sh_quote("User-Agent: NebulaInstaller/1.0"), url = sh_quote(url));
-    run_sh(&cmd)
+    // try curl, then wget. return detailed error on failure.
+    let curl = format!("curl -fsSL --retry 2 --connect-timeout 15 -H {} {}", sh_quote("User-Agent: NebulaInstaller/1.0"), sh_quote(url));
+    match run_sh(&curl) {
+        Ok(out) if !out.trim().is_empty() => return Ok(out),
+        Ok(_) => {}
+        Err(_e) => {}
+    }
+    let wget = format!("wget -qO- --tries=2 --timeout=15 --header={} {}", sh_quote("User-Agent: NebulaInstaller/1.0"), sh_quote(url));
+    match run_sh(&wget) {
+        Ok(out) if !out.trim().is_empty() => Ok(out),
+        Ok(_) => Err("resposta vazia do servidor".to_string()),
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(not(windows))]
 fn json_extract_string(hay: &str, key: &str) -> Option<String> {
-    // naive but sufficient for GitHub API fields we need
     let needle = format!("\"{}\"", key);
     let pos = hay.find(&needle)?;
     let rest = &hay[pos + needle.len()..];
@@ -298,132 +306,158 @@ fn json_extract_string(hay: &str, key: &str) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn pick_linux_asset_url(release_json: &str) -> Option<(String, String)> {
-    // prefer linux-unpacked.tar.gz, then AppImage, then deb
+fn pick_linux_asset_urls(release_json: &str) -> Vec<(String, String)> {
     let mut candidates: Vec<(String,String)> = Vec::new();
-    // scan objects by splitting on "browser_download_url"
     let key = "\"browser_download_url\"";
     let mut idx = 0;
     while let Some(p) = release_json[idx..].find(key) {
         let abs = idx + p;
-        // find name nearby (look back a bit)
         let window_start = abs.saturating_sub(600);
         let window_end = (abs + 800).min(release_json.len());
         let win = &release_json[window_start..window_end];
         let url = json_extract_string(win, "browser_download_url");
         let name = json_extract_string(win, "name").unwrap_or_default();
-        if let Some(u) = url {
-            if !name.is_empty() { candidates.push((name, u)); }
-        }
+        if let Some(u) = url { if !name.is_empty() { candidates.push((name, u)); } }
         idx = abs + key.len();
     }
-    let prefer = |n: &str| -> i32 {
+    let score = |n: &str| -> i32 {
         let l = n.to_lowercase();
-        if l.contains("linux-unpacked") && l.ends_with(".tar.gz") { return 100; }
+        if l.contains("linux-unpacked") && (l.ends_with(".tar.gz") || l.ends_with(".tgz")) { return 100; }
         if l.ends_with(".appimage") && l.contains("x86_64") { return 90; }
         if l.ends_with(".appimage") { return 85; }
         if l.ends_with(".deb") && l.contains("amd64") { return 70; }
         0
     };
-    candidates.into_iter().filter(|(n,_)| prefer(n) > 0).max_by_key(|(n,_)| prefer(n))
+    let mut filtered: Vec<(String,String)> = candidates.into_iter().filter(|(n,_)| score(n) > 0).collect();
+    filtered.sort_by(|a,b| score(&b.0).cmp(&score(&a.0)));
+    filtered
 }
 
 #[cfg(not(windows))]
+fn file_size(p: &Path) -> u64 { std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) }
+
+#[cfg(not(windows))]
 fn install_linux_download(install_dir: &Path, app: &tauri::AppHandle) -> Result<(), String> {
-    emit(app, 10, "download", "Consultando ultima release no GitHub...");
+    emit(app, 10, "download", "Consultando última versão no GitHub...");
     let api = format!("https://api.github.com/repos/{}/{}/releases/latest", REPO_OWNER, REPO_NAME);
-    let release_json = http_get(&api).map_err(|e| format!("falha ao consultar release: {e}"))?;
-    let (name, url) = pick_linux_asset_url(&release_json)
-        .ok_or_else(|| "Nenhum asset Linux encontrado na ultima release (esperado: linux-unpacked.tar.gz ou AppImage).".to_string())?;
-    emit(app, 18, "download", &format!("Baixando: {} ...", name));
+    let mut candidates: Vec<(String,String)> = Vec::new();
+    let mut tag = "v1.0.0".to_string();
+    match http_get(&api) {
+        Ok(release_json) => {
+            if let Some(t) = json_extract_string(&release_json, "tag_name") { tag = t; }
+            candidates = pick_linux_asset_urls(&release_json);
+        }
+        Err(e) => {
+            emit(app, 12, "download", &format!("Aviso: API GitHub indisponível ({}). Usando fallback v1.0.0...", e));
+        }
+    }
+    if candidates.is_empty() {
+        let b = format!("https://github.com/{}/{}/releases/download/{}", REPO_OWNER, REPO_NAME, tag);
+        candidates = vec![
+            (format!("nebula-station-linux-unpacked.tar.gz"), format!("{}/nebula-station-linux-unpacked.tar.gz", b)),
+            (format!("nebula-station-1.0.0-amd64.deb"), format!("{}/nebula-station-1.0.0-amd64.deb", b)),
+            (format!("nebula-station-1.0.0-x86_64.AppImage"), format!("{}/nebula-station-1.0.0-x86_64.AppImage", b)),
+        ];
+    }
 
-    let stamp = format!("{}-{}", std::process::id(), now_ms());
-    let tmp = std::env::temp_dir().join(format!("nebula-dl-{}-{}", stamp, name));
-    let tmp_s = tmp.to_string_lossy().to_string();
-    // download (curl shows no progress to stdout; we emit coarse steps)
-    let dl_cmd = format!("curl -fL --retry 3 --retry-delay 1 -o {} {} || wget -O {} {}",
-        sh_quote(&tmp_s), sh_quote(&url), sh_quote(&tmp_s), sh_quote(&url));
-    run_sh(&dl_cmd).map_err(|e| format!("falha no download: {e}"))?;
-    emit(app, 55, "extract", "Extraindo pacote...");
+    let mut last_err = String::new();
+    for (name, url) in &candidates {
+        emit(app, 18, "download", &format!("Baixando: {} ...", name));
+        let stamp = format!("{}-{}", std::process::id(), now_ms());
+        let tmp = std::env::temp_dir().join(format!("nebula-dl-{}-{}", stamp, name.replace('/',"_")));
+        let tmp_s = tmp.to_string_lossy().to_string();
+        let dl_cmd = format!("curl -fL --retry 3 --retry-delay 1 --connect-timeout 20 -o {} {} || wget --timeout=30 --tries=3 -O {} {}",
+            sh_quote(&tmp_s), sh_quote(url), sh_quote(&tmp_s), sh_quote(url));
+        if let Err(e) = run_sh(&dl_cmd) { last_err = format!("falha no download de {}: {}", name, e); let _ = std::fs::remove_file(&tmp); continue; }
+        let sz = file_size(&tmp);
+        if sz < 1024 * 1024 { last_err = format!("download de {} parece inválido (arquivo muito pequeno: {} bytes)", name, sz); let _ = std::fs::remove_file(&tmp); continue; }
 
-    ensure_dir(install_dir)?;
-    let lower = name.to_lowercase();
-    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        let extract_dir = std::env::temp_dir().join(format!("nebula-ex-{}", stamp));
-        ensure_dir(&extract_dir)?;
-        run_sh(&format!("tar -xzf {} -C {}", sh_quote(&tmp_s), sh_quote(&extract_dir.to_string_lossy()))).map_err(|e| format!("falha ao extrair tar.gz: {e}"))?;
-        let _ = std::fs::remove_file(&tmp);
-        emit(app, 70, "copy", "Instalando arquivos...");
-        // find payload root (may be linux-unpacked/ or top-level)
-        let mut src_root = extract_dir.clone();
-        if let Ok(entries) = std::fs::read_dir(&extract_dir) {
-            let items: Vec<_> = entries.flatten().collect();
-            if items.len() == 1 && items[0].path().is_dir() {
-                src_root = items[0].path();
-            } else {
-                // look for a dir that looks like payload
-                for it in &items {
-                    let p = it.path();
-                    if p.is_dir() && looks_like_app_payload(&p) { src_root = p; break; }
+        let lower = name.to_lowercase();
+        emit(app, 55, "extract", "Extraindo pacote...");
+        ensure_dir(install_dir)?;
+        let result: Result<(), String> = if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+            let ok_gz = run_sh(&format!("gzip -t {}", sh_quote(&tmp_s))).is_ok();
+            if !ok_gz { Err("arquivo baixado não é um gzip válido (download corrompido ou bloqueado)".to_string()) }
+            else {
+                let extract_dir = std::env::temp_dir().join(format!("nebula-ex-{}", stamp));
+                ensure_dir(&extract_dir)?;
+                let ex = run_sh(&format!("tar -xzf {} -C {}", sh_quote(&tmp_s), sh_quote(&extract_dir.to_string_lossy())));
+                if let Err(e) = ex { let _ = std::fs::remove_dir_all(&extract_dir); Err(format!("falha ao extrair tar.gz: {e}")) }
+                else {
+                    let _ = std::fs::remove_file(&tmp);
+                    emit(app, 70, "copy", "Instalando arquivos...");
+                    let mut src_root = extract_dir.clone();
+                    if let Ok(entries) = std::fs::read_dir(&extract_dir) {
+                        let items: Vec<_> = entries.flatten().collect();
+                        if items.len() == 1 && items[0].path().is_dir() { src_root = items[0].path(); }
+                        else { for it in &items { let p = it.path(); if p.is_dir() && looks_like_app_payload(&p) { src_root = p; break; } } }
+                    }
+                    let cp = copy_dir_recursive(&src_root, install_dir);
+                    let _ = std::fs::remove_dir_all(&extract_dir);
+                    cp
                 }
             }
-        }
-        copy_dir_recursive(&src_root, install_dir)?;
-        let _ = std::fs::remove_dir_all(&extract_dir);
-    } else if lower.ends_with(".appimage") {
-        // install AppImage as the app binary
-        let target = install_dir.join("NebulaStation.AppImage");
-        let _ = std::fs::copy(&tmp, &target).map_err(|e| format!("falha ao copiar AppImage: {e}"))?;
-        let _ = std::fs::remove_file(&tmp);
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
-        // also make a stable-named launcher script
-        let shim = install_dir.join("nebula-station");
-        let shim_content = format!("#!/usr/bin/env bash\nset -euo pipefail\nDIR=\"$(cd \"$(dirname \"${{BASH_SOURCE[0]}}\")\" && pwd)\"\nexec \"$DIR/NebulaStation.AppImage\" \"$@\"\n");
-        let _ = std::fs::write(&shim, shim_content);
-        let _ = std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755));
-    } else if lower.ends_with(".deb") {
-        emit(app, 60, "extract", "Extraindo pacote .deb...");
-        let extract_dir = std::env::temp_dir().join(format!("nebula-ex-{}", stamp));
-        ensure_dir(&extract_dir)?;
-        // extract with ar+tar (no root needed)
-        let cmd = format!("cd {} && (ar x {} data.tar.xz 2>/dev/null || ar x {} data.tar.gz 2>/dev/null || ar x {} data.tar.zst 2>/dev/null) && mkdir -p raw && (tar -xf data.tar.xz -C raw 2>/dev/null || tar -xf data.tar.gz -C raw 2>/dev/null || tar --zstd -xf data.tar.zst -C raw 2>/dev/null || true)",
-            sh_quote(&extract_dir.to_string_lossy()), sh_quote(&tmp_s), sh_quote(&tmp_s), sh_quote(&tmp_s));
-        run_sh(&cmd).map_err(|e| format!("falha ao extrair .deb: {e}"))?;
-        let _ = std::fs::remove_file(&tmp);
-        emit(app, 72, "copy", "Instalando arquivos...");
-        // pick /opt/Nebula* or /usr/lib/nebula* from extracted tree
-        let raw = extract_dir.join("raw");
-        let mut src_root: Option<PathBuf> = None;
-        for cand in ["opt/Nebula Station", "opt/nebula-station", "opt/NebulaStation", "usr/lib/nebula-station", "usr/lib/NebulaStation"] {
-            let p = raw.join(cand);
-            if p.is_dir() && looks_like_app_payload(&p) { src_root = Some(p); break; }
-        }
-        if src_root.is_none() {
-            // fallback: search for a dir containing the binary
-            if let Ok(out) = run_sh(&format!("find {} -maxdepth 5 -type f \\( -name 'nebula-station' -o -name 'NebulaStation' -o -name 'AppRun' \\) -print -quit", sh_quote(&raw.to_string_lossy()))) {
-                if !out.trim().is_empty() { if let Some(parent) = PathBuf::from(out.trim()).parent() { src_root = Some(parent.to_path_buf()); } }
+        } else if lower.ends_with(".appimage") {
+            let target = install_dir.join("NebulaStation.AppImage");
+            std::fs::copy(&tmp, &target).map_err(|e| format!("falha ao copiar AppImage: {e}"))?;
+            let _ = std::fs::remove_file(&tmp);
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+            let shim = install_dir.join("nebula-station");
+            let shim_content = "#!/usr/bin/env bash\nset -euo pipefail\nDIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\nexec \"$DIR/NebulaStation.AppImage\" \"$@\"\n".to_string();
+            let _ = std::fs::write(&shim, shim_content);
+            let _ = std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755));
+            Ok(())
+        } else if lower.ends_with(".deb") {
+            emit(app, 60, "extract", "Extraindo pacote .deb...");
+            let extract_dir = std::env::temp_dir().join(format!("nebula-ex-{}", stamp));
+            ensure_dir(&extract_dir)?;
+            let cmd = format!("cd {} && (ar x {} data.tar.xz 2>/dev/null || ar x {} data.tar.gz 2>/dev/null || ar x {} data.tar.zst 2>/dev/null) && mkdir -p raw && (tar -xf data.tar.xz -C raw 2>/dev/null || tar -xf data.tar.gz -C raw 2>/dev/null || tar --zstd -xf data.tar.zst -C raw 2>/dev/null || true)",
+                sh_quote(&extract_dir.to_string_lossy()), sh_quote(&tmp_s), sh_quote(&tmp_s), sh_quote(&tmp_s));
+            let ex = run_sh(&cmd);
+            let _ = std::fs::remove_file(&tmp);
+            if let Err(e) = ex { let _ = std::fs::remove_dir_all(&extract_dir); Err(format!("falha ao extrair .deb: {e}")) }
+            else {
+                emit(app, 72, "copy", "Instalando arquivos...");
+                let raw = extract_dir.join("raw");
+                let mut src_root: Option<PathBuf> = None;
+                for cand in ["opt/Nebula Station", "opt/nebula-station", "opt/NebulaStation", "usr/lib/nebula-station", "usr/lib/NebulaStation"] {
+                    let p = raw.join(cand);
+                    if p.is_dir() && looks_like_app_payload(&p) { src_root = Some(p); break; }
+                }
+                if src_root.is_none() {
+                    if let Ok(out) = run_sh(&format!("find {} -maxdepth 5 -type f \\( -name 'nebula-station' -o -name 'NebulaStation' -o -name 'AppRun' \\) -print -quit", sh_quote(&raw.to_string_lossy()))) {
+                        let o = out.trim(); if !o.is_empty() { if let Some(parent) = PathBuf::from(o).parent() { src_root = Some(parent.to_path_buf()); } }
+                    }
+                }
+                match src_root {
+                    Some(sr) => { let cp = copy_dir_recursive(&sr, install_dir); let _ = std::fs::remove_dir_all(&extract_dir); cp }
+                    None => { let _ = std::fs::remove_dir_all(&extract_dir); Err("Não foi possível localizar os arquivos do app dentro do .deb.".to_string()) }
+                }
             }
-        }
-        let src_root = src_root.ok_or_else(|| "Não foi possível localizar os arquivos do app dentro do .deb.".to_string())?;
-        copy_dir_recursive(&src_root, install_dir)?;
-        let _ = std::fs::remove_dir_all(&extract_dir);
-    } else {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("Tipo de asset não suportado: {}", name));
-    }
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+            Err(format!("Tipo de asset não suportado: {}", name))
+        };
 
-    // mark executable on common binary names
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for name in ["nebula-station","NebulaStation","nebula-station.bin","AppRun","NebulaStation.AppImage","chrome-sandbox"] {
-            let p = install_dir.join(name);
-            if p.is_file() { let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)); }
+        match result {
+            Ok(()) => {
+                #[cfg(not(windows))]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    for nm in ["nebula-station","NebulaStation","nebula-station.bin","AppRun","NebulaStation.AppImage","chrome-sandbox"] {
+                        let p = install_dir.join(nm);
+                        if p.is_file() { let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)); }
+                    }
+                }
+                return Ok(());
+            }
+            Err(e) => { last_err = format!("{}: {}", name, e); let _ = std::fs::remove_file(&tmp); continue; }
         }
     }
-    Ok(())
+    Err(format!("Não foi possível instalar o Nebula (tentou os assets da release). Último erro: {}. Verifique sua conexão e tente novamente.", last_err))
 }
+
 fn looks_like_app_payload(p: &Path) -> bool {
     #[cfg(windows)]
     {
