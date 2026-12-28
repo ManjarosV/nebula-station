@@ -573,7 +573,7 @@ export default function App() {
         </main>
 
         <footer className="flex items-center justify-between gap-4 border-t border-white/[0.06] pt-4 text-[10px] tracking-wide text-white/25">
-          <span>© 2026 Nebula Station • Isplay136</span>
+          <span>© 2026 Nebula Station • ManjarosV & Isplay136</span>
           <span>Windows 10/11 x64 • Linux x64</span>
         </footer>
       </div>
